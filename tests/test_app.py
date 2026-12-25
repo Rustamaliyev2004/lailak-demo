@@ -25,7 +25,7 @@ def metric(label):
 
 def review(packet):
     box("Example packet").select(packet).run()
-    app.button[0].click().run()
+    app.button(key="run").click().run()
     ok()
 
 
@@ -49,6 +49,15 @@ review("Full review: clean request")
 assert metric("Items to clarify") == "0"
 assert any("No inconsistency" in x.value for x in app.success)
 assert not any(x.label == "Draft letter" for x in app.text_area)
+review("Full review: contractor’s rating fell")
+assert metric("Items to clarify") == "1" and "DDD" in app.text_area[0].value
+app.button(key="full_contractor_lookup").click().run()  # An invented STIR is refused before anything is sent.
+ok()
+assert any("invented samples" in x.value for x in app.error)
+box("Bank’s minimum rating for contractors").select("DDD").run()
+ok()
+assert metric("Items to clarify") == "1"  # It meets the lower minimum now, but it still fell.
+assert any("fell from C" in str(x.value) for x in app.markdown)
 for page, needed in [("Evidence & benchmark", "69 / 72"), ("Satellite histories", None), ("Pilot plan", None)]:
     radio("Workspace").set_value(page).run()
     ok()
@@ -76,6 +85,15 @@ assert metric("Items to clarify") == "5", metric("Items to clarify")
 app.radio(key="lang").set_value("uz").run()
 ok()
 assert metric("Savollar") == "5"
+# A lookup fills the form. The public site is replaced by a fixed answer here.
+import contractor
+real, answer = contractor.look_up, {"registers": {"tin": "000000302", "name": "Namuna Qurilish", "viewed_on": "2026-12-25", "category": "Umumqurilish", "rated": "Yes", "bad_faith": "Yes", "bad_faith_from": "2026-11-20", "bad_faith_to": "2028-11-19"}, "ratings": [{"date": "2026-11-11", "rating": "C", "score": 21.0}, {"date": "2026-12-12", "rating": "C", "score": 21.0}]}
+contractor.look_up = lambda tin: (answer, [contractor.T("company name")])
+app.button(key="full_issues_lookup").click().run()
+contractor.look_up = real
+ok()
+assert metric("Savollar") == "6", metric("Savollar")
+assert any("19.11.2028" in str(x.value) for x in app.markdown) and any("kompaniya nomi" in x.value for x in app.warning)
 for page in ("Evidence & benchmark", "Satellite histories", "Pilot plan", "Document review"):
     app.radio(key="section_uz").set_value(page).run()
     ok()

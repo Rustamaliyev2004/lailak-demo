@@ -6,6 +6,7 @@ import pymupdf as fitz
 import einvoice
 from identity import tax_id,parse_date,compare_invoices,names_alike
 from texts import T
+from contractor import check_contractor
 from project_checks import Report,PASSED,QUESTION,NOT_CHECKED,LIMITS,PROJECT_FILE,money,check_status,check_budget
 ROOT=Path(__file__).parent
 ALIASES={
@@ -256,5 +257,6 @@ def review(documents,project=None,limits=None,today=None):
   project={}
  usable={k:v for k,v in request_fields.items() if not request_fields.get(k+"_ambiguous") and not request_fields.get(k+"_invalid")}
  check_status(report,project.get("record"),usable,today,limits)
+ check_contractor(report,project,usable,today,limits)
  check_budget(report,project,usable,today,limits)
- return {"findings":findings,"checks":report.checks,"review_date":today.isoformat(),"invoice_count":len(invoices),"requested_amount":str(requested) if requested is not None else None,"listed_total":str(total) if total is not None else None,"currency":next(iter(currencies)) if len(currencies)==1 else None,"method":"Fields read by label, or by position on the official invoice form; local pretrained OCR when needed, exact Decimal arithmetic and explicit rules.","limits":["Synthetic test examples do not establish performance on bank records.","A discrepancy requires clarification; it is not proof of fraud.","Amounts must be checked against source pages before a funding decision.","Project status and budget come from the bank's own file. The app does not look them up.","No construction percentage, structural safety or payment approval is inferred."],"documents":documents}
+ return {"findings":findings,"checks":report.checks,"review_date":today.isoformat(),"invoice_count":len(invoices),"requested_amount":str(requested) if requested is not None else None,"listed_total":str(total) if total is not None else None,"currency":next(iter(currencies)) if len(currencies)==1 else None,"method":"Fields read by label, or by position on the official invoice form; local pretrained OCR when needed, exact Decimal arithmetic and explicit rules.","limits":["Synthetic test examples do not establish performance on bank records.","A discrepancy requires clarification; it is not proof of fraud.","Amounts must be checked against source pages before a funding decision.","Project status and budget come from the bank's own file. The app does not look them up.","The rating and the bad-faith register describe the company, not this building.","No construction percentage, structural safety or payment approval is inferred."],"documents":documents}

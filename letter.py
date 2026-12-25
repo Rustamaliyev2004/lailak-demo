@@ -4,6 +4,7 @@ The officer edits and sends it. The app never sends anything.
 """
 from datetime import timedelta
 
+from contractor import REGISTERS
 from identity import parse_date
 from project_checks import money
 
@@ -46,6 +47,10 @@ QUESTIONS = {
         "earlier_total_changed": "So'rovda avvalgi to'lovlar {stated} deb ko'rsatilgan. Bank ma'lumotlarida bu summa {recorded}. {gap} farqning sababini tushuntiring.",
         "funds_short": "Ushbu to'lovdan keyin {available} mablag' qoladi. Qolgan ishlar {needed} deb baholangan. Yetishmayotgan {short} qaysi manbadan qoplanadi?",
         "behind_schedule": "Loyiha muddatining {used} qismi o'tgan, ishning esa {done} qismi bajarilgan. Yangilangan ish jadvalini yuboring.",
+        "rating_below_minimum": "{contractor}{tin_text}: pudratchining davlat reytingi {date} holatiga {rating}. Bank talabi kamida {minimum}. Buning sababini tushuntiring va reytingni qachon va qanday oshirish rejalashtirilganini yozing.",
+        "rating_fell": "{contractor}{tin_text}: pudratchining davlat reytingi pasaygan. {old_date} kuni {old} edi, {date} kuni {rating} bo'ldi. Buning sababini tushuntiring.",
+        "contractor_not_rated": "{contractor}{tin_text}: pudratchi davlat reytingida topilmadi. Bank talabi kamida {minimum}. STIR to'g'rimi? Reytingni tasdiqlovchi hujjatni yuboring.",
+        "contractor_bad_faith": "{contractor}{tin_text}: pudratchi insofsiz ijrochilarning yagona reyestrida ko'rsatilgan{until_text}. Bu bo'yicha tushuntirish va tasdiqlovchi hujjatlarni yuboring.",
     },
     "ru": {
         "repeated_invoice": "{names}{tin_text}: счёт-фактура № {number} представлена более одного раза{where_text}. Сумма: {amount}. Это копия одного документа или отдельная поставка? Приложите подтверждающий документ.",
@@ -69,26 +74,30 @@ QUESTIONS = {
         "earlier_total_changed": "В заявке прошлые платежи указаны как {stated}. По данным банка они составляют {recorded}. Объясните разницу в {gap}.",
         "funds_short": "После этого платежа останется {available}. Оставшиеся работы оцениваются в {needed}. Из какого источника будет покрыта нехватка в размере {short}?",
         "behind_schedule": "Прошло {used} срока проекта, а выполнено {done} работ. Пришлите обновлённый график работ.",
+        "rating_below_minimum": "{contractor}{tin_text}: государственный рейтинг подрядчика на {date} — {rating}. Требование банка: не ниже {minimum}. Объясните причину и напишите, когда и как планируется повысить рейтинг.",
+        "rating_fell": "{contractor}{tin_text}: государственный рейтинг подрядчика снизился. {old_date} был {old}, {date} стал {rating}. Объясните причину.",
+        "contractor_not_rated": "{contractor}{tin_text}: подрядчик не найден в государственном рейтинге. Требование банка: не ниже {minimum}. Верен ли ИНН? Приложите документ, подтверждающий рейтинг.",
+        "contractor_bad_faith": "{contractor}{tin_text}: подрядчик указан в едином реестре недобросовестных исполнителей{until_text}. Пришлите объяснение и подтверждающие документы.",
     },
 }
 TEXT = {
     "uz": {
         "sample": "NAMUNA. Barcha ma'lumotlar o'ylab topilgan.",
         "title": "Mablag' so'rovi bo'yicha savollar", "to": "Kimga", "project": "Loyiha", "request": "So'rov",
-        "missing_name": "[qarz oluvchi nomi]", "sources": "Manba", "page": "{page}-bet", "bank": "bank ma'lumotlari",
+        "missing_name": "[qarz oluvchi nomi]", "sources": "Manba", "page": "{page}-bet", "bank": "bank ma'lumotlari", "registers": "davlat reyestri",
         "intro": "Assalomu alaykum!\n\nMablag' so'rovingizni ko'rib chiqyapmiz. Qaror qabul qilishdan oldin quyidagi savollarga javob berishingizni so'raymiz.",
         "close": "Javob va tasdiqlovchi hujjatlarni {deadline} gacha yuboring. Bu savollar ma'lumotlarni aniqlashtirish uchun berilmoqda. Ular qoidabuzarlik aniqlanganini anglatmaydi.",
         "sign": "Hurmat bilan,\n[Ism, lavozim]\n[Bank nomi]",
-        "where": ", jumladan avvalgi so'rovda ({where})", "checked": " ({date} holatiga)", "tin": " (STIR {tin})", "no_amount": "aniqlanmagan",
+        "where": ", jumladan avvalgi so'rovda ({where})", "checked": " ({date} holatiga)", "tin": " (STIR {tin})", "until": " ({date} gacha)", "no_amount": "aniqlanmagan",
     },
     "ru": {
         "sample": "ОБРАЗЕЦ. Все данные вымышленные.",
         "title": "Вопросы по заявке на финансирование", "to": "Кому", "project": "Проект", "request": "Заявка",
-        "missing_name": "[название заёмщика]", "sources": "Источник", "page": "стр. {page}", "bank": "данные банка",
+        "missing_name": "[название заёмщика]", "sources": "Источник", "page": "стр. {page}", "bank": "данные банка", "registers": "государственный реестр",
         "intro": "Здравствуйте!\n\nМы рассматриваем вашу заявку на финансирование. До принятия решения просим ответить на следующие вопросы.",
         "close": "Пришлите ответы и подтверждающие документы до {deadline}. Вопросы заданы для уточнения данных. Они не означают, что выявлено нарушение.",
         "sign": "С уважением,\n[Имя, должность]\n[Название банка]",
-        "where": ", в том числе в прошлой заявке ({where})", "checked": " (по состоянию на {date})", "tin": " (ИНН {tin})", "no_amount": "не определена",
+        "where": ", в том числе в прошлой заявке ({where})", "checked": " (по состоянию на {date})", "tin": " (ИНН {tin})", "until": " (до {date})", "no_amount": "не определена",
     },
 }
 
@@ -103,6 +112,7 @@ def question(finding, lang):
     data["tin_text"] = text["tin"].format(tin=data["tin"]) if data.get("tin") else ""
     data["where_text"] = text["where"].format(where=data["where"]) if data.get("where") else ""
     data["checked_text"] = text["checked"].format(date=data["checked_on"]) if data.get("checked_on") else ""
+    data["until_text"] = text["until"].format(date=data["until"]) if data.get("until") else ""
     data["status_text"] = STATUS[lang].get(data.get("status"), data.get("status", ""))
     data["field_names"] = ", ".join(FIELDS[lang].get(k, k) for k in data.get("fields", []))
     return QUESTIONS[lang][finding["code"]].format(**data).strip()
@@ -111,7 +121,7 @@ def question(finding, lang):
 def source_text(finding, lang):
     text, parts = TEXT[lang], []
     for source in finding["sources"]:
-        part = f"{source['file']}, {text['page'].format(page=source['page'])}" if source.get("page") else text["bank"]
+        part = f"{source['file']}, {text['page'].format(page=source['page'])}" if source.get("page") else text["registers" if source["file"] == REGISTERS else "bank"]
         if part not in parts:
             parts.append(part)
     return "; ".join(parts)

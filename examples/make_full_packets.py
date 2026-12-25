@@ -1,4 +1,4 @@
-"""Rebuild the two invented full-review packets. Needs macOS Arial and fonttools.
+"""Rebuild the three invented full-review packets. Needs macOS Arial and fonttools.
 
 Every company, amount and project here is made up. Tax IDs start with 000000 so that they
 cannot belong to a real firm.
@@ -49,12 +49,21 @@ def report(path):
     write(path, [("Loyiha ID", PROJECT), ("Sana", "2026-12-18"), ("Bosqich", "Bino karkasi, 1-6 qavatlar bajarilgan deb ko'rsatilgan")])
 
 
-def project_file(status, frame, crane, cost_to_finish):
+# The register recalculates ratings about once a month. In it, C starts at a score of 20.
+MONTHS = ("2026-01-09", "2026-02-12", "2026-03-11", "2026-04-16", "2026-05-18", "2026-06-09", "2026-07-17", "2026-08-12", "2026-09-11", "2026-10-13", "2026-11-11", "2026-12-12")
+STEADY = (21.4, 21.4, 21.6, 21.6, 21.9, 22.0, 22.0, 22.1, 22.1, 22.3, 22.3, 22.4)
+FELL = (21.4, 21.4, 21.6, 21.6, 21.9, 22.0, 22.0, 21.7, 21.2, 20.8, 20.3, 18.7)
+
+
+def project_file(status, frame, crane, cost_to_finish, scores=STEADY):
     m = 1_000_000
     return {
         "note": "Invented example. This is not a record from the ministry's public map.",
         "project_id": PROJECT, "currency": "UZS", "review_date": "2026-12-25", "start_date": "2026-01-15",
         "record": {"status": status, "checked_on": "2026-12-24", "contractor": CONTRACTOR[0], "contractor_tin": CONTRACTOR[1], "deadline": "2027-10-30"},
+        "min_rating": "C",
+        "registers": {"tin": CONTRACTOR[1], "name": "“NAMUNA QURILISH” MCHJ", "viewed_on": "2026-12-24", "category": "Umumqurilish", "rated": "Yes", "bad_faith": "No", "bad_faith_from": None, "bad_faith_to": None},
+        "ratings": [{"date": day, "rating": "C" if score >= 20 else "DDD", "score": score} for day, score in zip(MONTHS, scores)],
         "loan_left": 5300 * m, "own_funds_left": 0, "cost_to_finish": cost_to_finish * m,
         "budget": [
             {"line": "Poydevor", "budget": 2000 * m, "paid": 2000 * m, "request": 0, "inspected": 100},
@@ -102,3 +111,7 @@ if __name__ == "__main__":
         (invoice, "03_invoice_metall.pdf", "NM-58", (3, 12, 2026), METALL, METALL_CONTRACT, STEEL_40),
         (report, "04_work_report.pdf"),
     ], project_file("In progress", (1000, 70), 0, 4250))
+    # The same documents again. Only the contractor's rating is different.
+    shutil.rmtree(HERE / "full_contractor", ignore_errors=True)
+    shutil.copytree(HERE / "full_clean", HERE / "full_contractor")
+    (HERE / "full_contractor/project.json").write_text(json.dumps(project_file("In progress", (1000, 70), 0, 4250, FELL), ensure_ascii=False, indent=2), encoding="utf-8")

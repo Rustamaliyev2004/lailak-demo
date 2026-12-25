@@ -45,6 +45,16 @@ UZ = {
     "After this payment {available} would be left. The remaining work is estimated at {needed}. The project would be short by {short}.":
         "Bu to'lovdan keyin {available} qoladi. Qolgan ishlar {needed} deb baholangan. Loyihaga {short} yetmaydi.",
     "{detail} Ask for an updated schedule.": "{detail} Yangilangan ish jadvalini so'rang.",
+    "The contractor's state rating is {rating} ({date}). The bank's minimum is {minimum}.{before} Ask about this before paying.":
+        "Pudratchining davlat reytingi {rating} ({date}). Bank talabi kamida {minimum}.{before} To'lovdan oldin buni aniqlang.",
+    " It last met the minimum on {date}, with {rating}.": " Oxirgi marta {date} kuni talabga mos edi: {rating}.",
+    "The contractor's state rating fell from {old} ({old_date}) to {rating} ({date}).{note}": "Pudratchining davlat reytingi pasaygan: {old} ({old_date}) edi, {rating} ({date}) bo'ldi.{note}",
+    " It still meets the bank's minimum, {minimum}.": " Hozircha bank talabiga mos: kamida {minimum}.",
+    "The state rating has no company with STIR {tin}. The bank's minimum is {minimum}. Check the number, or ask for proof of the rating.":
+        "Davlat reytingida STIR {tin} bo'lgan kompaniya yo'q. Bank talabi kamida {minimum}. Raqamni tekshiring yoki reytingni tasdiqlovchi hujjat so'rang.",
+    "The contractor is on the state register of bad-faith contractors{until}. Decide under the bank's own rules before paying.":
+        "Pudratchi davlatning insofsiz ijrochilar reyestrida turibdi{until}. To'lovdan oldin bank qoidalari bo'yicha qaror qiling.",
+    " until {date}": " ({date} gacha)",
     # ---- Titles of findings ----
     "Repeated invoice": "Takroriy hisob-faktura", "Possible repeat": "Takror bo'lishi mumkin", "Two tax IDs for one invoice": "Bitta hisob-fakturada ikki xil STIR",
     "One tax ID, two company names": "Bitta STIR, ikki xil nom", "Tax ID looks wrong": "STIR noto'g'ri ko'rinadi", "Another company is the buyer": "Xaridor boshqa kompaniya",
@@ -52,6 +62,8 @@ UZ = {
     "Budget line is over its limit": "Budjet qatori limitdan oshgan", "Payment is ahead of the work": "To'lov bajarilgan ishdan oldinda",
     "Budget lines do not match the request": "Budjet qatorlari so'rovga mos emas", "Earlier payments do not match": "Avvalgi to'lovlar mos emas",
     "Not enough money left to finish": "Qurilishni tugatishga mablag' yetmaydi", "Work is behind schedule": "Ish jadvaldan orqada", "Project file is for another project": "Loyiha fayli boshqa loyihaga tegishli",
+    "Rating is below the bank’s minimum": "Reyting bank talabidan past", "Contractor’s rating fell": "Pudratchining reytingi pasaygan",
+    "Contractor has no state rating": "Pudratchi davlat reytingida yo'q", "Contractor is on the bad-faith register": "Pudratchi insofsiz ijrochilar reyestrida",
     "Missing or ambiguous": "Ma'lumot yo'q yoki aniq emas", "Unclassified document": "Hujjat turi aniqlanmadi", "Missing request": "Mablag' so'rovi yo'q", "Multiple requests": "Bir nechta so'rov",
     "Missing invoices": "Hisob-fakturalar yo'q", "Project mismatch": "Loyihalar har xil", "Currency mismatch": "Valyutalar har xil", "Nonpositive amount": "Summa nol yoki manfiy", "Total mismatch": "Summalar mos emas",
     # ---- Checks ----
@@ -86,6 +98,23 @@ UZ = {
     "Short by {short}.": "{short} yetmaydi.", "{available} left for work estimated at {needed}.": "{available} qoladi, qolgan ishlar {needed} deb baholangan.",
     "Start date, deadline or inspected progress is missing.": "Boshlanish sanasi, muddat yoki bajarilgan ish foizi yo'q.", "{used} of the time used, {done} of the work inspected.": "Muddatning {used} qismi o'tgan, ishning {done} qismi bajarilgan.",
     # ---- Where a finding comes from ----
+    # ---- Contractor in state registers ----
+    "State registers": "Davlat reyestrlari", "Contractor in state registers": "Davlat reyestrlarida pudratchi",
+    "Name in the registers": "Reyestrdagi nom", "State rating": "Davlat reytingi", "Rating over 12 months": "12 oylik reyting", "Bad-faith register": "Insofsiz ijrochilar reyestri",
+    "rating": "reyting", "bad-faith register": "insofsiz ijrochilar reyestri", "company name": "kompaniya nomi", "row {n}": "{n}-qator",
+    "The contractor has not been looked up yet.": "Pudratchi hali reyestrlardan tekshirilmagan.", "The contractor's STIR is missing.": "Pudratchining STIRi yo'q.",
+    "The lookup is for STIR {looked_up}, but the contractor has STIR {tin}. Look it up again.": "STIR {looked_up} tekshirilgan, pudratchining STIRi esa {tin}. Qayta tekshiring.",
+    "Enter the date when the registers were viewed.": "Reyestrlar ko'rilgan sanani kiriting.",
+    "The name is missing in the registers or in the request.": "Nom reyestrda yoki so'rovda yo'q.", "Same company: {name}.": "Kompaniya bir xil: {name}.", "The registers name another company: {name}.": "Reyestrda boshqa kompaniya: {name}.",
+    "Not on the register on {date}.": "{date} kuni reyestrda yo'q edi.", "No answer from this register.": "Bu reyestrdan ma'lumot yo'q.", "An earlier entry ended on {date}.": "Avvalgi yozuv {date} kuni tugagan.", "On the register{until}.": "Reyestrda bor{until}.",
+    "No rating entered.": "Reyting kiritilmagan.", "No rating was found.": "Reyting topilmadi.", "No rating was found. Enter the bank's minimum to check this.": "Reyting topilmadi. Tekshirish uchun bank talabini kiriting.",
+    "No rating was found. The bank's minimum is {minimum}.": "Reyting topilmadi. Bank talabi kamida {minimum}.",
+    "Rated only for other work: {category}. Check if the bank accepts it.": "Faqat boshqa ish turi bo'yicha reytingi bor: {category}. Bank buni qabul qilishini aniqlang.",
+    "The newest rating is from {date}. It is too old or too new for this review.": "Eng yangi reyting sanasi {date}. Bu tekshiruv uchun juda eski yoki juda yangi.",
+    "The rating is {rating} ({date}). Enter the bank's minimum to check it.": "Reyting {rating} ({date}). Tekshirish uchun bank talabini kiriting.",
+    "{rating} on {date}. The bank's minimum is {minimum}.": "{date} kuni {rating}. Bank talabi kamida {minimum}.",
+    "Only one month is available.": "Faqat bir oylik ma'lumot bor.", "Fell from {old} ({old_date}) to {rating} ({date}).": "Pasaygan: {old} ({old_date}) edi, {rating} ({date}) bo'ldi.",
+    "Not lower than before: {rating}.{note}": "Avvalgidan past emas: {rating}.{note}", " It was below the bank's minimum on {dates}.": " Bank talabidan past bo'lgan kunlar: {dates}.",
     "Bank project file": "Bankdagi loyiha fayli", "project ID": "loyiha raqami", "project record": "loyiha ma'lumoti", "budget line {line}": "budjet qatori: {line}", "budget table": "budjet jadvali", "earlier payments": "avvalgi to'lovlar",
     "money left to finish": "qolgan mablag'", "schedule": "ish jadvali", "earlier invoice {number}, {where}": "avvalgi hisob-faktura {number}, {where}", "page {n}": "{n}-bet", "earlier request": "avvalgi so'rov",
     # ---- Reading problems ----
@@ -93,7 +122,7 @@ UZ = {
     "Scan OCR is not installed on this server. Embedded-text PDFs can still be processed.": "Bu serverda skan o'qish dasturi yo'q. Matnli PDF fayllarni o'qish mumkin.",
     "Server scan reader failed. Try a clearer page or an embedded-text PDF.": "Skanni o'qib bo'lmadi. Aniqroq nusxa yoki matnli PDF yuklang.", "Local scan reader failed.": "Skanni o'qib bo'lmadi.",
     "The '{name}' part of the project file is not a list of rows.": "Loyiha faylining '{name}' qismi qatorlar ro'yxati emas.", "This is not a Lailak project file.": "Bu Lailak loyiha fayli emas.",
-    "The 'record' part of the project file is not readable.": "Loyiha faylining 'record' qismini o'qib bo'lmadi.", "No project details were found in this file.": "Bu faylda loyiha ma'lumotlari topilmadi.",
+    "The 'record' or 'registers' part of the project file is not readable.": "Loyiha faylining 'record' yoki 'registers' qismini o'qib bo'lmadi.", "No project details were found in this file.": "Bu faylda loyiha ma'lumotlari topilmadi.",
     "The project file could not be read.": "Loyiha faylini o'qib bo'lmadi.", "It is not valid JSON.": "Fayl JSON shaklida emas.",
     # ---- Frame ----
     "Lailak | Construction finance review": "Lailak | Qurilish krediti so'rovini tekshirish",
@@ -119,7 +148,21 @@ UZ = {
     "Baidu’s public demo quota is currently exhausted. Use Server scan reader to run this packet; the completed Baidu trials and raw outputs are on the benchmark screen.":
         "Baidu ochiq namoyishining limiti hozir tugagan. Bu to'plam uchun serverdagi dasturdan foydalaning. Baidu bilan o'tkazilgan sinovlar \"Sinov natijalari\" bo'limida.",
     "Only generated sample scans will be sent to Baidu’s official Hugging Face demo. Shared GPU availability and queue times can vary.": "Baidu'ning rasmiy Hugging Face namoyishiga faqat o'ylab topilgan namuna skanlar yuboriladi. Navbat vaqti har xil bo'lishi mumkin.",
-    "Bank project file: status, budget and earlier invoices": "Bankdagi loyiha fayli: holat, budjet va avvalgi hisob-fakturalar",
+    "Full review: contractor’s rating fell": "To'liq tekshiruv: pudratchining reytingi pasaygan",
+    "Invented records. The documents are the same as in the clean request and every total matches. Only the contractor’s rating changed this month.":
+        "O'ylab topilgan ma'lumotlar. Hujjatlar xatosiz so'rovdagi bilan bir xil va barcha summalar mos. Faqat pudratchining reytingi shu oyda o'zgargan.",
+    "Bank project file: status, contractor, budget and earlier invoices": "Bankdagi loyiha fayli: holat, pudratchi, budjet va avvalgi hisob-fakturalar",
+    "Bank’s minimum rating for contractors": "Bank pudratchidan talab qiladigan eng past reyting",
+    "The button sends only this STIR to the ministry’s public site. You can also open the pages and type in what they show. Look the contractor up again before every payment.":
+        "Tugma vazirlikning ochiq saytiga faqat shu STIRni yuboradi. Sahifalarni o'zingiz ochib, undagi ma'lumotni kiritsangiz ham bo'ladi. Pudratchini har bir to'lovdan oldin qayta tekshiring.",
+    "Look up this STIR now": "Shu STIRni hozir tekshirish", "Asking the state registers. This can take up to 30 seconds. Do not change anything until it finishes.": "Davlat reyestrlaridan so'ralmoqda. Bu 30 soniyagacha davom etishi mumkin. Tugaguncha hech narsani o'zgartirmang.",
+    "These registers did not answer: {parts}. Open the page and type in what it shows.": "Bu ma'lumotlar olinmadi: {parts}. Sahifani ochib, undagi ma'lumotni kiriting.",
+    "Open the rating page": "Reyting sahifasini ochish", "Open the bad-faith register": "Insofsiz ijrochilar reyestrini ochish",
+    "STIR that was looked up": "Tekshirilgan STIR", "Company name in the registers": "Reyestrdagi kompaniya nomi", "Date the registers were viewed": "Reyestrlar ko'rilgan sana",
+    "Is there a rating?": "Reytingi bormi?", "On the bad-faith register?": "Insofsiz ijrochilar reyestridami?", "Yes": "Ha", "No": "Yo'q", "Listed until": "Reyestrda turish muddati",
+    "Rating date": "Reyting sanasi", "Rating": "Reyting", "Score": "Ball",
+    "Enter the contractor's 9-digit STIR first.": "Avval pudratchining 9 xonali STIRini kiriting.",
+    "STIRs that start with 000000 are invented samples, so they are not looked up.": "000000 bilan boshlanadigan STIRlar o'ylab topilgan namunalar, shuning uchun ular tekshirilmaydi.",
     "Look the project up on the ministry’s public map and type in what it shows. The app does not collect it. Empty fields are reported as “Could not check”.":
         "Loyihani vazirlikning ochiq xaritasidan toping va undagi ma'lumotni kiriting. Ilova uni o'zi olmaydi. Bo'sh maydonlar \"Tekshirib bo'lmadi\" deb ko'rsatiladi.",
     "Site status on the public map": "Ochiq xaritadagi obyekt holati", "Not entered": "Kiritilmagan", "In progress": "Jarayonda", "Stopped": "To'xtatilgan", "Frozen": "Muzlatilgan", "Date the map was viewed": "Xarita ko'rilgan sana", "Review date": "Tekshiruv sanasi",
@@ -148,6 +191,7 @@ UZ = {
         "PDF ichidagi matn bevosita, skanlar esa tayyor dastur yordamida o'qiladi. Ma'lumotlar yozuvlar bo'yicha, rasmiy hisob-fakturada esa joylashuvi bo'yicha topiladi. Savollar arifmetika va solishtirish qoidalari asosida chiqadi. Rasmiy shaklni o'qish haqiqiy emas, shu shaklda chizilgan o'ylab topilgan hisob-fakturalarda sinalgan. To'lov haqidagi qarorni bank qabul qiladi.",
     "Synthetic test examples do not establish performance on bank records.": "O'ylab topilgan namunalar bank hujjatlaridagi aniqlikni isbotlamaydi.", "A discrepancy requires clarification; it is not proof of fraud.": "Nomuvofiqlikni aniqlashtirish kerak. U firibgarlik isboti emas.",
     "Amounts must be checked against source pages before a funding decision.": "To'lov qaroridan oldin summalarni asl hujjat bilan solishtirish shart.", "Project status and budget come from the bank's own file. The app does not look them up.": "Loyiha holati va budjet bankning o'z faylidan olinadi. Ilova ularni o'zi qidirmaydi.",
+    "The rating and the bad-faith register describe the company, not this building.": "Reyting va insofsiz ijrochilar reyestri kompaniyani tavsiflaydi, bu binoni emas.",
     "No construction percentage, structural safety or payment approval is inferred.": "Ilova qurilish foizi, bino xavfsizligi yoki to'lovga ruxsat haqida xulosa chiqarmaydi.",
     # ---- Fields in the extracted table ----
     "project_id": "loyiha raqami", "invoice_id": "hisob-faktura raqami", "date": "sana", "supplier": "yetkazib beruvchi", "seller_tin": "yetkazib beruvchining STIRi", "buyer": "xaridor", "buyer_tin": "xaridorning STIRi", "amount": "summa", "currency": "valyuta",

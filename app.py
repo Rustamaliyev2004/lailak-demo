@@ -7,13 +7,13 @@ import streamlit as st
 import pandas as pd
 import pymupdf as fitz
 from engine import extract,review,parse_text
-from project_checks import STATUSES,PASSED,QUESTION,NOT_CHECKED,BUDGET_FIELDS,EARLIER_FIELDS,as_date,clean_project,money
-import letter
+from project_checks import STATUSES,PASSED,QUESTION,NOT_CHECKED,BUDGET_FIELDS,EARLIER_FIELDS,RATING_FIELDS,as_date,clean_project,money
+import contractor,letter
 from texts import LANGUAGES,T,translate
 ROOT=Path(__file__).parent
-PACKETS={'Full review: request with problems':'full_issues','Full review: clean request':'full_clean','Clean request':'clean','Request with repeated support':'issues'}
-PACKET_NOTES={'full_issues':'Invented records. The same invoice appears in Latin and in Cyrillic, one invoice is numbered twice, the site is stopped and the budget has three problems.','full_clean':'Invented records. The project is active and every check should pass.'}
-TITLES={'possible_repeat':'Possible repeat','tax_id_conflict':'Two tax IDs for one invoice','tax_id_name_mismatch':'One tax ID, two company names','tax_id_invalid':'Tax ID looks wrong','buyer_mismatch':'Another company is the buyer','project_not_active':'Site is not active','contractor_mismatch':'Different contractor','deadline_passed':'Deadline has passed','line_overdrawn':'Budget line is over its limit','ahead_of_progress':'Payment is ahead of the work','rows_total_mismatch':'Budget lines do not match the request','earlier_total_changed':'Earlier payments do not match','funds_short':'Not enough money left to finish','behind_schedule':'Work is behind schedule','project_file_mismatch':'Project file is for another project'}
+PACKETS={'Full review: request with problems':'full_issues','Full review: clean request':'full_clean','Full review: contractor’s rating fell':'full_contractor','Clean request':'clean','Request with repeated support':'issues'}
+PACKET_NOTES={'full_issues':'Invented records. The same invoice appears in Latin and in Cyrillic, one invoice is numbered twice, the site is stopped and the budget has three problems.','full_clean':'Invented records. The project is active and every check should pass.','full_contractor':'Invented records. The documents are the same as in the clean request and every total matches. Only the contractor’s rating changed this month.'}
+TITLES={'possible_repeat':'Possible repeat','tax_id_conflict':'Two tax IDs for one invoice','tax_id_name_mismatch':'One tax ID, two company names','tax_id_invalid':'Tax ID looks wrong','buyer_mismatch':'Another company is the buyer','project_not_active':'Site is not active','contractor_mismatch':'Different contractor','deadline_passed':'Deadline has passed','line_overdrawn':'Budget line is over its limit','ahead_of_progress':'Payment is ahead of the work','rows_total_mismatch':'Budget lines do not match the request','earlier_total_changed':'Earlier payments do not match','funds_short':'Not enough money left to finish','behind_schedule':'Work is behind schedule','project_file_mismatch':'Project file is for another project','rating_below_minimum':'Rating is below the bank’s minimum','rating_fell':'Contractor’s rating fell','contractor_not_rated':'Contractor has no state rating','contractor_bad_faith':'Contractor is on the bad-faith register'}
 LANG=st.session_state.get('lang') or ('en' if st.query_params.get('lang')=='en' else 'uz')
 def _(text,**params):return translate(T(text,**params) if params else text,LANG)
 def choice(widget,label,options,name,start,**more):
@@ -32,6 +32,38 @@ def cite(source):return _(source['file'])+(' / '+_('page {n}',n=source['page']) 
 def table_rows(frame):
  plain=lambda v:None if pd.isna(v) else int(v) if isinstance(v,float) and v.is_integer() else v
  return [r for r in ({k:plain(v) for k,v in row.items()} for row in frame.to_dict('records')) if any(v not in (None,'') for v in r.values())]
+def register_form(saved,key,tin):
+ """State registers: one lookup when the officer presses the button, or values typed in by hand."""
+ st.markdown('**'+_('Contractor in state registers')+'**')
+ st.caption(_('The button sends only this STIR to the ministry’s public site. You can also open the pages and type in what they show. Look the contractor up again before every payment.'))
+ found=st.session_state.get(key+'found')
+ a,b,c=st.columns(3)
+ if a.button(_('Look up this STIR now'),key=key+'lookup',disabled=not tin.strip()):
+  try:
+   with st.spinner(_('Asking the state registers. This can take up to 30 seconds. Do not change anything until it finishes.')):found,unread=contractor.look_up(tin)
+   st.session_state[key+'found']=found
+   if unread:st.warning(_('These registers did not answer: {parts}. Open the page and type in what it shows.',parts=unread))
+  except ValueError as e:st.error(_(e.args[0]))
+ b.link_button(_('Open the rating page'),contractor.RATING_PAGE);c.link_button(_('Open the bad-faith register'),contractor.BAD_FAITH_PAGE)
+ # A new lookup gets new widgets, so the old values cannot stay on the screen.
+ if found:saved={**saved,**found};key+='found_'+hashlib.sha256(json.dumps(found).encode()).hexdigest()[:8]+'_'
+ seen=saved.get('registers') or {};blank='Not entered'
+ def pick(where,label,name,options):
+  value=choice(where.selectbox,_(label),[blank,*options],key+name,seen.get(name) if seen.get(name) in options else blank,format_func=_)
+  return None if value==blank else value
+ a,b,c=st.columns(3)
+ asked=a.text_input(_('STIR that was looked up'),seen.get('tin') or '',placeholder=tin.strip(),key=key+'reg_tin')
+ name=b.text_input(_('Company name in the registers'),seen.get('name') or '',key=key+'reg_name')
+ viewed=c.date_input(_('Date the registers were viewed'),value=as_date(seen.get('viewed_on')),format='DD.MM.YYYY',key=key+'viewed')
+ a,b,c=st.columns(3)
+ rated=pick(a,'Is there a rating?','rated',['Yes','No'])
+ listed=pick(b,'On the bad-faith register?','bad_faith',['Yes','No'])
+ end=c.date_input(_('Listed until'),value=as_date(seen.get('bad_faith_to')),format='DD.MM.YYYY',key=key+'listed_to') if listed=='Yes' else None
+ frame=pd.DataFrame(saved.get('ratings') or [],columns=list(RATING_FIELDS))
+ frame['date']=pd.to_datetime(frame['date'],errors='coerce');frame['score']=pd.to_numeric(frame['score'],errors='coerce').astype(float);frame['rating']=frame['rating'].astype('string')
+ rows=table_rows(st.data_editor(frame.sort_values('date',ascending=False),num_rows='dynamic',hide_index=True,width='stretch',key=key+'ratings',column_config={'date':st.column_config.DateColumn(_('Rating date'),format='DD.MM.YYYY'),'rating':st.column_config.SelectboxColumn(_('Rating'),options=list(contractor.RATINGS)),'score':st.column_config.NumberColumn(_('Score'),format='%.1f')}))
+ iso=lambda d:d.isoformat()[:10] if d is not None else None
+ return {'tin':asked.strip() or tin.strip(),'name':name.strip(),'viewed_on':iso(viewed),'category':seen.get('category'),'rated':rated,'bad_faith':listed,'bad_faith_from':seen.get('bad_faith_from') if listed=='Yes' else None,'bad_faith_to':iso(end)},[{**r,'date':iso(r.get('date'))} for r in rows]
 def project_form(saved,key):
  """Show the bank's project file as an editable form and return its current values."""
  record=saved.get('record') or {}
@@ -47,7 +79,7 @@ def project_form(saved,key):
   return table_rows(st.data_editor(frame,num_rows='dynamic',hide_index=True,width='stretch',column_config=config,key=key+name))
  money_column=lambda label:st.column_config.NumberColumn(_(label),min_value=0,format='localized')
  text=lambda label:st.column_config.TextColumn(_(label))
- with st.expander(_('Bank project file: status, budget and earlier invoices')):
+ with st.expander(_('Bank project file: status, contractor, budget and earlier invoices')):
   st.caption(_('Look the project up on the ministry’s public map and type in what it shows. The app does not collect it. Empty fields are reported as “Could not check”.'))
   a,b,c=st.columns(3)
   options=['Not entered',*STATUSES]
@@ -55,12 +87,14 @@ def project_form(saved,key):
   checked=day(b,'Date the map was viewed',record.get('checked_on'),'checked')
   reviewed=day(c,'Review date',saved.get('review_date') or date.today(),'reviewed')
   a,b,c=st.columns(3)
-  contractor=a.text_input(_('Contractor on the map'),record.get('contractor') or '',key=key+'contractor')
+  contractor_name=a.text_input(_('Contractor on the map'),record.get('contractor') or '',key=key+'contractor')
   contractor_tin=b.text_input(_('Contractor STIR'),record.get('contractor_tin') or '',key=key+'contractor_tin')
   project_id=c.text_input(_('Project ID'),saved.get('project_id') or '',key=key+'project_id')
   a,b,c=st.columns(3)
   start=day(a,'Construction start',saved.get('start_date'),'start');deadline=day(b,'Deadline on the map',record.get('deadline'),'deadline')
   currency=c.text_input(_('Budget currency'),saved.get('currency') or 'UZS',key=key+'currency')
+  minimum=choice(st.selectbox,_('Bank’s minimum rating for contractors'),['Not entered',*contractor.RATINGS],key+'min_rating',saved.get('min_rating') if saved.get('min_rating') in contractor.RATINGS else 'Not entered',format_func=_)
+  registers,ratings=register_form(saved,key,contractor_tin)
   st.markdown('**'+_('Budget lines')+'**')
   budget=grid('budget',BUDGET_FIELDS,('budget','paid','request','inspected'),{'line':text('Budget line'),'budget':money_column('Budget'),'paid':money_column('Paid earlier'),'request':money_column('In this request'),'inspected':st.column_config.NumberColumn(_('Work inspected, %'),min_value=0,max_value=100)})
   a,b,c=st.columns(3)
@@ -69,7 +103,7 @@ def project_form(saved,key):
   earlier=grid('earlier_invoices',EARLIER_FIELDS,('amount',),{'where':text('Project and request'),'supplier':text('Supplier'),'tin':text('Supplier STIR'),'number':text('Invoice number'),'amount':money_column('Amount'),'currency':text('Currency'),'date':text('Date')})
   iso=lambda d:d.isoformat() if d else None
   whole=lambda v:int(v) if v is not None and float(v).is_integer() else v
-  current={'project_id':project_id.strip(),'currency':currency.strip(),'review_date':iso(reviewed),'start_date':iso(start),'record':{'status':status if status in STATUSES else None,'checked_on':iso(checked),'contractor':contractor.strip(),'contractor_tin':contractor_tin.strip(),'deadline':iso(deadline)},'loan_left':whole(loan),'own_funds_left':whole(own),'cost_to_finish':whole(finish),'budget':budget,'earlier_invoices':earlier}
+  current={'project_id':project_id.strip(),'currency':currency.strip(),'review_date':iso(reviewed),'start_date':iso(start),'record':{'status':status if status in STATUSES else None,'checked_on':iso(checked),'contractor':contractor_name.strip(),'contractor_tin':contractor_tin.strip(),'deadline':iso(deadline)},'loan_left':whole(loan),'own_funds_left':whole(own),'cost_to_finish':whole(finish),'min_rating':minimum if minimum in contractor.RATINGS else None,'registers':registers,'ratings':ratings,'budget':budget,'earlier_invoices':earlier}
   st.download_button(_('Save this project file (JSON)'),json.dumps(current,ensure_ascii=False,indent=2),'lailak_project_file.json','application/json',key=key+'save')
  return current
 st.set_page_config(page_title=_('Lailak | Construction finance review'),page_icon='🕊',layout='wide')
@@ -156,7 +190,7 @@ if section=='Document review':
     st.caption(_('Sources')+': '+' · '.join(cite(x) for x in finding['sources']))
   st.subheader(_('What was checked'))
   st.caption(_('{passed} passed · {questions} need a question · {blank} could not be checked',passed=counts[PASSED],questions=counts[QUESTION],blank=counts[NOT_CHECKED]))
-  st.dataframe(pd.DataFrame([{_('Area'):_(x['group']),_('Check'):_(x['check']),_('Result'):_(x['result']),_('Detail'):_(x['detail'])} for x in result['checks']]),hide_index=True,width='stretch',height=36*(len(result['checks'])+1)+2)
+  st.dataframe(pd.DataFrame([{_('Area'):_(x['group']),_('Check'):_(x['check']),_('Result'):_(x['result']),_('Detail'):_(x['detail'])} for x in result['checks']]),hide_index=True,width='stretch',height=36*(len(result['checks'])+1)+2,column_config={_('Result'):st.column_config.Column(width=135)})
   askable=letter.for_borrower(result['findings'])
   if result['findings']:
    st.subheader(_('Question letter to the borrower'))

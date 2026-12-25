@@ -1,7 +1,7 @@
 """Checks that compare a funding request with the bank's own project file.
 
-The project file is typed in or loaded by the officer. Nothing is collected from a public
-site automatically. A blank value means "could not check". It is never treated as zero.
+The project file is typed in or loaded by the officer. Only contractor.py can ask a public
+site, and only when the officer presses the button. A blank value means "could not check". It is never treated as zero.
 Every message is a T, so the Uzbek screen can find its pair in uzbek.py.
 """
 from datetime import date
@@ -14,7 +14,7 @@ PASSED, QUESTION, NOT_CHECKED = "Passed", "Needs a question", "Could not check"
 PROJECT_FILE = "Bank project file"
 STATUSES = {"In progress": "Jarayonda", "Stopped": "To'xtatilgan", "Frozen": "Muzlatilgan"}
 # Starting values for the demo. A bank would set its own.
-LIMITS = {"progress_gap": 5, "schedule_gap": 15, "record_age_days": 30}
+LIMITS = {"progress_gap": 5, "schedule_gap": 15, "record_age_days": 30, "lookup_age_days": 7, "rating_age_days": 45}
 
 
 def number(value):
@@ -46,7 +46,9 @@ def percent(value):
 RECORD_FIELDS = ("status", "checked_on", "contractor", "contractor_tin", "deadline")
 BUDGET_FIELDS = ("line", "budget", "paid", "request", "inspected")
 EARLIER_FIELDS = ("where", "supplier", "tin", "number", "amount", "currency", "date")
-FILE_FIELDS = ("project_id", "currency", "review_date", "start_date", "loan_left", "own_funds_left", "cost_to_finish")
+REGISTER_FIELDS = ("tin", "name", "viewed_on", "category", "rated", "bad_faith", "bad_faith_from", "bad_faith_to")
+RATING_FIELDS = ("date", "rating", "score")
+FILE_FIELDS = ("project_id", "currency", "review_date", "start_date", "loan_left", "own_funds_left", "cost_to_finish", "min_rating")
 
 
 def clean_project(raw):
@@ -63,14 +65,16 @@ def clean_project(raw):
             raise ValueError(T("The '{name}' part of the project file is not a list of rows.", name=name))
         return [{k: simple(row.get(k)) for k in fields} for row in rows]
 
-    record = raw.get("record") or {}
-    if not isinstance(record, dict):
-        raise ValueError(T("The 'record' part of the project file is not readable."))
+    record, registers = raw.get("record") or {}, raw.get("registers") or {}
+    if not isinstance(record, dict) or not isinstance(registers, dict):
+        raise ValueError(T("The 'record' or 'registers' part of the project file is not readable."))
     result = {k: simple(raw.get(k)) for k in FILE_FIELDS}
     result["record"] = {k: simple(record.get(k)) for k in RECORD_FIELDS}
+    result["registers"] = {k: simple(registers.get(k)) for k in REGISTER_FIELDS}
+    result["ratings"] = table("ratings", RATING_FIELDS)
     result["budget"] = table("budget", BUDGET_FIELDS)
     result["earlier_invoices"] = table("earlier_invoices", EARLIER_FIELDS)
-    if not any(result[k] for k in FILE_FIELDS) and not any(result["record"].values()) and not result["budget"] and not result["earlier_invoices"]:
+    if not any(any(v.values()) if isinstance(v, dict) else v for v in result.values()):
         raise ValueError(T("No project details were found in this file."))
     return result
 
