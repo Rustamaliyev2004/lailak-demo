@@ -14,6 +14,7 @@ PASSED, QUESTION, NOT_CHECKED = "Passed", "Needs a question", "Could not check"
 PROJECT_FILE = "Bank project file"
 STATUSES = {"In progress": "Jarayonda", "Stopped": "To'xtatilgan", "Frozen": "Muzlatilgan"}
 # Starting values for the demo. A bank would set its own.
+# Starting values for the demo. Each bank should set its own.
 LIMITS = {"progress_gap": 5, "schedule_gap": 15, "record_age_days": 30, "lookup_age_days": 7, "rating_age_days": 45}
 
 
