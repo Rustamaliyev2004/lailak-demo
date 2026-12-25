@@ -1,0 +1,227 @@
+"""Run from the app folder: python3 -m unittest discover tests"""
+import copy
+import json
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+import sys
+import unittest
+
+ROOT = Path(__file__).parent.parent
+sys.path.insert(0, str(ROOT))
+from engine import extract, parse_text, review
+from identity import compare_invoices, invoice_key, name_key, parse_date, tax_id
+from project_checks import NOT_CHECKED, PASSED, QUESTION, clean_project
+import letter
+
+TODAY = date(2026, 12, 25)
+CLEAN = json.loads((ROOT / "examples/full_clean/project.json").read_text(encoding="utf-8"))
+DOCS = {name: [extract(p) for p in sorted((ROOT / "examples" / name).glob("*.pdf"))] for name in ("full_clean", "full_issues")}
+
+
+def doc(name, kind, **fields):
+    return {"file": name, "kind": kind, "fields": fields, "references": {}, "pages": []}
+
+
+def invoice(name, number, amount="100.00", supplier="Beton Plus MCHJ", day="2026-10-01", **more):
+    return doc(name, "invoice", project_id="P", invoice_id=number, date=day, supplier=supplier, amount=amount, currency="UZS", **more)
+
+
+def request(amount, **more):
+    return doc("request.pdf", "request", project_id="P", date="2026-10-05", requested_amount=amount, currency="UZS", **more)
+
+
+def codes(result):
+    return [f["code"] for f in result["findings"]]
+
+
+def result_of(result, check):
+    return next(c["result"] for c in result["checks"] if c["check"] == check)
+
+
+def with_project(**changes):
+    """The clean packet with one part of the project file changed."""
+    project = copy.deepcopy(CLEAN)
+    for key, value in changes.items():
+        if key == "record":
+            project["record"].update(value)
+        elif key == "row":
+            project["budget"][value[0]].update(value[1])
+        else:
+            project[key] = value
+    return review(DOCS["full_clean"], project, today=TODAY)
+
+
+class Identity(unittest.TestCase):
+    def test_names(self):
+        for a, b in [("Beton Plus MCHJ", "Бетон Плюс МЧЖ"), ("Beton Plus MCHJ", "«Beton Plus» LLC"), ("Sho'rtan Qurilish", "Шўртан Қурилиш"), ("Oʻzbek Savdo", "O'zbek Savdo")]:
+            self.assertEqual(name_key(a), name_key(b), (a, b))
+        for a, b in [("Beton Plus", "Beton Prime"), ("Orion Beton", "Sahro Beton")]:
+            self.assertNotEqual(name_key(a), name_key(b))
+
+    def test_numbers_ids_dates(self):
+        self.assertEqual(invoice_key("INV-101"), invoice_key("inv 0101"))
+        self.assertNotEqual(invoice_key("1-11"), invoice_key("11-1"))
+        self.assertEqual(tax_id("000 000 101"), "000000101")
+        self.assertIsNone(tax_id("12345678"))
+        self.assertEqual(parse_date("01.10.2026"), date(2026, 10, 1))
+        self.assertIsNone(parse_date("31.02.2026"))
+        self.assertIsNone(parse_date("10/01/2026"))
+
+    def test_tax_id_decides(self):
+        base = {"supplier": "Beton Plus", "tin": "000000101", "number": "7", "amount": Decimal(5), "currency": "UZS", "date": TODAY}
+        self.assertEqual(compare_invoices(base, {**base, "supplier": "Other name"}), ("repeated_invoice", "tax_id"))
+        self.assertEqual(compare_invoices(base, {**base, "tin": "000000102"}), ("tax_id_conflict", "conflict"))
+        self.assertIsNone(compare_invoices(base, {**base, "tin": "000000102", "supplier": "Other name"}))
+        self.assertEqual(compare_invoices(base, {**base, "tin": None}), ("repeated_invoice", "name"))
+
+    def test_near_repeat(self):
+        base = {"supplier": "Beton Plus", "tin": "000000101", "number": "7", "amount": Decimal(5), "currency": "UZS", "date": TODAY}
+        self.assertEqual(compare_invoices(base, {**base, "number": "8"})[0], "possible_repeat")
+        self.assertIsNone(compare_invoices(base, {**base, "number": "8", "amount": Decimal(6)}))
+        self.assertIsNone(compare_invoices(base, {**base, "number": "8", "date": date(2026, 11, 1)}))
+
+
+class Reading(unittest.TestCase):
+    def test_bare_tax_id_follows_the_name(self):
+        fields = parse_text("Yetkazib beruvchi: A MCHJ\nSTIR: 000000101\nXaridor: B MCHJ\nSTIR: 000000302")
+        self.assertEqual((fields["seller_tin"], fields["buyer_tin"]), ("000000101", "000000302"))
+
+    def test_unclear_layout_is_left_unread(self):
+        fields = parse_text("STIR: 000000101\nYetkazib beruvchi: A MCHJ\nSTIR: 000000302\nXaridor: B MCHJ")
+        self.assertNotIn("seller_tin", fields)
+
+    def test_invalid_tax_id_is_flagged(self):
+        r = review([request("100.00"), invoice("a", "1", seller_tin="12345", seller_tin_invalid=True)], today=TODAY)
+        self.assertIn("tax_id_invalid", codes(r))
+
+
+class Companies(unittest.TestCase):
+    def test_two_names_one_tax_id(self):
+        r = review([request("200.00"), invoice("a", "1", seller_tin="000000101"), invoice("b", "9", seller_tin="000000101", supplier="Sahro Savdo", day="2026-08-01")], today=TODAY)
+        self.assertEqual(codes(r), ["tax_id_name_mismatch"])
+
+    def test_buyer(self):
+        r = review([request("100.00", borrower_tin="000000301"), invoice("a", "1", buyer_tin="000000999")], today=TODAY)
+        self.assertEqual(codes(r), ["buyer_mismatch"])
+        r = review([request("100.00", borrower_tin="000000301"), invoice("a", "1", buyer_tin="000000301")], today=TODAY)
+        self.assertEqual(result_of(r, "Buyer on invoices"), PASSED)
+
+    def test_used_in_another_project(self):
+        old = [{"where": "DEMO-118, request 4", "supplier": "Намуна Бетон МЧЖ", "tin": "000000101", "number": "nb 214", "amount": 600_000_000, "date": "2026-09-02"}]
+        r = with_project(earlier_invoices=old)
+        self.assertEqual(codes(r), ["repeated_invoice"])
+        self.assertIn("DEMO-118", r["findings"][0]["message"])
+
+
+class Packets(unittest.TestCase):
+    def test_clean_packet_passes_everything(self):
+        r = review(DOCS["full_clean"], CLEAN, today=TODAY)
+        self.assertEqual(r["findings"], [])
+        self.assertEqual({c["result"] for c in r["checks"]}, {PASSED})
+
+    def test_issue_packet(self):
+        project = json.loads((ROOT / "examples/full_issues/project.json").read_text(encoding="utf-8"))
+        r = review(DOCS["full_issues"], project, today=TODAY)
+        self.assertEqual(sorted(codes(r)), sorted(["repeated_invoice", "possible_repeat", "project_not_active", "ahead_of_progress", "line_overdrawn", "funds_short"]))
+        self.assertEqual(result_of(r, "Invoices against the request"), QUESTION)
+
+    def test_no_project_file_means_not_checked(self):
+        r = review(DOCS["full_clean"], today=TODAY)
+        self.assertEqual(r["findings"], [])
+        for check in r["checks"]:
+            if check["group"] in ("Project status", "Budget and payments"):
+                self.assertEqual(check["result"], NOT_CHECKED, check)
+
+
+class ProjectFile(unittest.TestCase):
+    def test_each_problem_alone(self):
+        cases = {
+            "project_not_active": dict(record={"status": "Frozen"}),
+            "contractor_mismatch": dict(record={"contractor_tin": "000000999", "contractor": "Boshqa MCHJ"}),
+            "deadline_passed": dict(record={"deadline": "2026-12-01"}, start_date="2027-01-01"),
+            "line_overdrawn": dict(row=(1, {"budget": 3_400_000_000})),
+            "ahead_of_progress": dict(row=(1, {"inspected": 60})),
+            "funds_short": dict(cost_to_finish=4_400_000_000),
+            "behind_schedule": dict(start_date="2023-01-15"),
+        }
+        for code, change in cases.items():
+            with self.subTest(code):
+                self.assertEqual(codes(with_project(**change)), [code])
+
+    def test_overspent_line_needs_a_question_in_both_checks(self):
+        r = with_project(row=(1, {"budget": 3_400_000_000}))
+        self.assertEqual(result_of(r, "Budget lines"), QUESTION)
+        self.assertEqual(result_of(r, "Paid against inspected progress"), QUESTION)
+
+    def test_totals(self):
+        self.assertIn("rows_total_mismatch", codes(with_project(row=(1, {"request": 900_000_000}))))
+        self.assertIn("earlier_total_changed", codes(with_project(row=(0, {"paid": 1_900_000_000}))))
+
+    def test_limits_are_not_crossed_at_the_edge(self):
+        # Paid share is 70%. With a gap of 5 points, 65% inspected is still allowed.
+        self.assertEqual(codes(with_project(row=(1, {"inspected": 65}))), [])
+        self.assertEqual(codes(with_project(row=(1, {"inspected": 64}))), ["ahead_of_progress"])
+        self.assertEqual(codes(with_project(cost_to_finish=4_300_000_000)), [])
+
+    def test_blank_is_not_zero(self):
+        for blank in (None, "", float("nan"), "abc"):
+            r = with_project(row=(1, {"paid": blank}))
+            self.assertEqual(codes(r), [], blank)
+            for check in ("Budget lines", "Paid against inspected progress", "Earlier payments"):
+                self.assertEqual(result_of(r, check), NOT_CHECKED, (check, blank))
+        self.assertEqual(result_of(with_project(own_funds_left=None), "Money left to finish"), NOT_CHECKED)
+        self.assertEqual(result_of(with_project(row=(1, {"inspected": None})), "Schedule"), NOT_CHECKED)
+
+    def test_old_or_undated_record_is_not_a_pass(self):
+        for day in (None, "2026-10-01", "2027-01-05"):
+            self.assertEqual(result_of(with_project(record={"checked_on": day}), "Site status"), NOT_CHECKED, day)
+
+    def test_other_project_or_currency_is_not_compared(self):
+        r = with_project(project_id="DEMO-999")
+        self.assertEqual(codes(r), ["project_file_mismatch"])
+        self.assertEqual(result_of(r, "Budget lines"), NOT_CHECKED)
+        self.assertEqual(result_of(with_project(currency="USD"), "Budget lines"), NOT_CHECKED)
+
+    def test_saved_file_is_validated(self):
+        self.assertEqual(clean_project(CLEAN)["budget"], CLEAN["budget"])
+        for bad in ([], {}, {"budget": "x"}, {"budget": [1]}, {"record": "x"}, {"other": 1}):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                clean_project(bad)
+
+
+class Letter(unittest.TestCase):
+    def test_every_code_has_both_languages(self):
+        import re
+        source = "".join((ROOT / f).read_text(encoding="utf-8") for f in ("engine.py", "project_checks.py"))
+        used = set(re.findall(r'(?:add|report\.find)\(\s*"([a-z_]+)"', source)) | {"repeated_invoice", "possible_repeat", "tax_id_conflict"}
+        self.assertGreaterEqual(len(used), 20)
+        for lang in ("uz", "ru"):
+            self.assertEqual(used - letter.INTERNAL, set(letter.QUESTIONS[lang]))
+
+    def test_every_finding_fills_its_template(self):
+        results = [
+            review(DOCS["full_issues"], json.loads((ROOT / "examples/full_issues/project.json").read_text(encoding="utf-8")), today=TODAY),
+            with_project(record={"contractor_tin": "000000999", "deadline": "2026-12-01"}, currency="UZS"),
+            with_project(row=(0, {"paid": 1_900_000_000, "request": 5}), start_date="2025-01-15"),
+            review([request("100.00", borrower_tin="000000301"), invoice("a", "1", seller_tin="000000101", buyer_tin="000000999"), invoice("b", "1", seller_tin="000000102"), invoice("c", "2", amount="-5.00", seller_tin="000000101", supplier="Sahro Savdo")], today=TODAY),
+            review([doc("r", "request", project_id="Q", requested_amount="5.00", currency="USD"), invoice("a", "1", borrower_tin="1", borrower_tin_invalid=True)], today=TODAY),
+            review([request("100.00")], today=TODAY),
+        ]
+        seen = set()
+        for r in results:
+            for lang in ("uz", "ru"):
+                text = letter.draft(r, letter.for_borrower(r["findings"]), lang)
+                self.assertNotIn("{", text)
+                self.assertNotIn("None", text)
+            seen |= set(codes(r))
+        self.assertEqual(set(letter.QUESTIONS["uz"]) - seen, set())
+
+    def test_sample_mark(self):
+        r = review(DOCS["full_clean"], CLEAN, today=TODAY)
+        self.assertTrue(letter.draft(r, [], "uz", sample=True).startswith("NAMUNA"))
+        self.assertFalse(letter.draft(r, [], "uz").startswith("NAMUNA"))
+
+
+if __name__ == "__main__":
+    unittest.main()

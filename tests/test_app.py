@@ -1,0 +1,58 @@
+"""Click through the app without a browser. Run: python3 tests/test_app.py"""
+from pathlib import Path
+from streamlit.testing.v1 import AppTest
+
+ROOT = Path(__file__).parent.parent
+app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60)
+
+
+def ok():
+    assert not app.exception, [x.message for x in app.exception]
+
+
+def box(label):
+    return next(x for x in app.selectbox if x.label == label)
+
+
+def radio(label):
+    return next(x for x in app.radio if x.label == label)
+
+
+def metric(label):
+    return next(x.value for x in app.metric if x.label.startswith(label))
+
+
+def review(packet):
+    box("Example packet").select(packet).run()
+    app.button[0].click().run()
+    ok()
+
+
+app.run()
+ok()
+review("Full review: request with problems")
+assert metric("Items to clarify") == "6", metric("Items to clarify")
+draft = app.text_area[0].value
+assert draft.startswith("NAMUNA") and "NB-214" in draft and "6. " in draft
+radio("Letter language").set_value("Русский").run()
+ok()
+assert app.text_area[0].value.startswith("ОБРАЗЕЦ")
+app.multiselect[0].set_value([0]).run()
+ok()
+assert "2. " not in app.text_area[0].value.split("1. ")[1]
+# Changing the status updates the findings without reading the documents again.
+box("Site status on the public map").select("In progress").run()
+ok()
+assert metric("Items to clarify") == "5"
+review("Full review: clean request")
+assert metric("Items to clarify") == "0"
+assert any("No inconsistency" in x.value for x in app.success)
+assert not any(x.label == "Draft letter" for x in app.text_area)
+for page, needed in [("Evidence & benchmark", "69 / 72"), ("Satellite histories", None), ("Pilot plan", None)]:
+    radio("Workspace").set_value(page).run()
+    ok()
+    assert needed is None or any(needed in str(x.value) for x in app.metric)
+radio("Workspace").set_value("Document review").run()
+app.segmented_control[0].set_value("Upload documents").run()
+ok()
+print("App test passed")

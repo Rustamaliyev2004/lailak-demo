@@ -1,0 +1,74 @@
+{
+  "note": "Invented example. This is not a record from the ministry's public map.",
+  "project_id": "DEMO-205",
+  "currency": "UZS",
+  "review_date": "2026-12-25",
+  "start_date": "2026-01-15",
+  "record": {
+    "status": "In progress",
+    "checked_on": "2026-12-24",
+    "contractor": "Namuna Qurilish MCHJ",
+    "contractor_tin": "000000302",
+    "deadline": "2027-10-30"
+  },
+  "loan_left": 5300000000,
+  "own_funds_left": 0,
+  "cost_to_finish": 4250000000,
+  "budget": [
+    {
+      "line": "Poydevor",
+      "budget": 2000000000,
+      "paid": 2000000000,
+      "request": 0,
+      "inspected": 100
+    },
+    {
+      "line": "Karkas",
+      "budget": 5000000000,
+      "paid": 2500000000,
+      "request": 1000000000,
+      "inspected": 70
+    },
+    {
+      "line": "Fasad va derazalar",
+      "budget": 1500000000,
+      "paid": 0,
+      "request": 0,
+      "inspected": 0
+    },
+    {
+      "line": "Muhandislik tarmoqlari",
+      "budget": 1500000000,
+      "paid": 300000000,
+      "request": 0,
+      "inspected": 20
+    },
+    {
+      "line": "Kran va texnika",
+      "budget": 500000000,
+      "paid": 400000000,
+      "request": 0,
+      "inspected": 80
+    }
+  ],
+  "earlier_invoices": [
+    {
+      "where": "DEMO-205, request 2",
+      "supplier": "Namuna Beton MCHJ",
+      "tin": "000000101",
+      "number": "NB-187",
+      "amount": 540000000,
+      "currency": "UZS",
+      "date": "2026-10-14"
+    },
+    {
+      "where": "DEMO-118, request 4",
+      "supplier": "Namuna Metall MCHJ",
+      "tin": "000000202",
+      "number": "NM-31",
+      "amount": 310000000,
+      "currency": "UZS",
+      "date": "2026-09-02"
+    }
+  ]
+}

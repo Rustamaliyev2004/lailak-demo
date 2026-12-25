@@ -17,3 +17,12 @@ The HOSTED scan reader is Tesseract and these scores must not be attributed to i
 Embedded-text PDFs are read directly using PyMuPDF.
 Corrected satellite results are public examples without independent stage labels.
 The app does not verify authenticity, approve funding, predict defaults or establish real-bank accuracy.
+
+## Full review: tax ID, project status, budget and question letter (25 December 2026)
+- `identity.py` compares companies by STIR first. Names are used only when a STIR is missing. It reads Cyrillic and Latin spellings, ignores legal forms and flags near repeats.
+- `project_checks.py` compares the request with the bank's own project file: site status, contractor, deadline, budget lines, earlier payments, money left and schedule. The limits (5 points, 15 points, 30 days) are starting values for the demo, not bank policy.
+- `letter.py` drafts questions to the borrower in Uzbek and Russian. The officer edits the draft. The app sends nothing.
+- Project status is typed in by the officer. The app does not collect it from the ministry's site.
+- The packets `examples/full_issues` and `examples/full_clean` are invented. Tax IDs start with 000000. Rebuild them with `python3 examples/make_full_packets.py`.
+- Tests: `python3 -m unittest tests/test_checks.py` and `python3 tests/test_app.py`.
+- Not tested on real Uzbek e-invoices. The parser reads labels such as "Yetkazib beruvchi STIR: 000000101".
