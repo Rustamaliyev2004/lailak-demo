@@ -40,5 +40,5 @@ The app does not verify authenticity, approve funding, predict defaults or estab
 - A lookup is accepted for 7 days, and the newest rating may be 45 days old. These are starting values for the demo, not bank policy. The register recalculates ratings about once a month.
 - Only the general construction rating is compared with the minimum. Road, water and design ratings are left for a person.
 - The site has no published API or terms for this use that we found. The ministry's general site terms allow non-commercial use with a link. **Get written permission before charging a bank.**
-- **Not tested from the hosted app.** The state site may not answer to a server outside Uzbekistan. Typing the values in works either way.
+- **The lookup button does not work on the hosted site. It works when the app runs on our own computer.** On 26 December 2026 the state site did not answer the hosted server in two tries, while it answered our computer in about a second. The hosted app reports this and asks for the values to be typed in.
 - `examples/full_contractor` has the same documents as `full_clean`. Only the invented rating is different.

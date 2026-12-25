@@ -61,7 +61,7 @@ def register_form(saved,key,tin):
  end=c.date_input(_('Listed until'),value=as_date(seen.get('bad_faith_to')),format='DD.MM.YYYY',key=key+'listed_to') if listed=='Yes' else None
  frame=pd.DataFrame(saved.get('ratings') or [],columns=list(RATING_FIELDS))
  frame['date']=pd.to_datetime(frame['date'],errors='coerce');frame['score']=pd.to_numeric(frame['score'],errors='coerce').astype(float);frame['rating']=frame['rating'].astype('string')
- rows=table_rows(st.data_editor(frame.sort_values('date',ascending=False),num_rows='dynamic',hide_index=True,width='stretch',key=key+'ratings',column_config={'date':st.column_config.DateColumn(_('Rating date'),format='DD.MM.YYYY'),'rating':st.column_config.SelectboxColumn(_('Rating'),options=list(contractor.RATINGS)),'score':st.column_config.NumberColumn(_('Score'),format='%.1f')}))
+ rows=table_rows(st.data_editor(frame.sort_values('date',ascending=False,ignore_index=True),num_rows='dynamic',hide_index=True,width='stretch',key=key+'ratings',column_config={'date':st.column_config.DateColumn(_('Rating date'),format='DD.MM.YYYY'),'rating':st.column_config.SelectboxColumn(_('Rating'),options=list(contractor.RATINGS)),'score':st.column_config.NumberColumn(_('Score'),format='%.1f')}))
  iso=lambda d:d.isoformat()[:10] if d is not None else None
  return {'tin':asked.strip() or tin.strip(),'name':name.strip(),'viewed_on':iso(viewed),'category':seen.get('category'),'rated':rated,'bad_faith':listed,'bad_faith_from':seen.get('bad_faith_from') if listed=='Yes' else None,'bad_faith_to':iso(end)},[{**r,'date':iso(r.get('date'))} for r in rows]
 def project_form(saved,key):
