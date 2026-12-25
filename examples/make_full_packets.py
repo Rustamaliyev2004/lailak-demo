@@ -9,6 +9,8 @@ import shutil
 
 import pymupdf as fitz
 
+import official_form
+
 HERE = Path(__file__).parent
 FONT = "/System/Library/Fonts/Supplemental/Arial.ttf"
 PROJECT = "DEMO-205"
@@ -20,8 +22,8 @@ def write(path, rows):
     doc = fitz.open()
     page = doc.new_page()
     page.insert_font(fontname="arial", fontfile=FONT)
-    page.insert_text((45, 55), "LAILAK / TEST DOCUMENT", fontname="arial", fontsize=16, color=(0.07, 0.42, 0.34))
-    page.insert_text((45, 78), "INVENTED DATA. NOT A REAL LOAN, COMPANY OR INVOICE", fontname="arial", fontsize=10)
+    page.insert_text((45, 55), "NAMUNA HUJJAT", fontname="arial", fontsize=16, color=(0.07, 0.42, 0.34))
+    page.insert_text((45, 78), "O‘YLAB TOPILGAN MA’LUMOT. HAQIQIY KREDIT, KOMPANIYA YOKI TO‘LOV EMAS", fontname="arial", fontsize=10)
     for i, (label, value) in enumerate(rows):
         y = 125 + i * 34
         page.draw_line((45, y + 10), (550, y + 10), color=(0.85, 0.9, 0.87))
@@ -32,19 +34,19 @@ def write(path, rows):
 
 
 def request(path, amount, paid):
-    write(path, [("Project ID", PROJECT), ("Date", "2026-12-21"), ("Borrower", BORROWER[0]), ("Borrower STIR", BORROWER[1]),
-                 ("Contractor", CONTRACTOR[0]), ("Contractor STIR", CONTRACTOR[1]), ("Paid earlier", paid),
-                 ("Requested amount", amount), ("Currency", "UZS")])
+    write(path, [("Loyiha ID", PROJECT), ("Sana", "2026-12-21"), ("Qarz oluvchi", BORROWER[0]), ("Qarz oluvchi STIR", BORROWER[1]),
+                 ("Pudratchi", CONTRACTOR[0]), ("Pudratchi STIR", CONTRACTOR[1]), ("Avval to'langan", paid),
+                 ("So'ralgan summa", amount), ("Valyuta", "UZS")])
 
 
-def invoice(path, number, day, supplier, tin, amount, lang="uz"):
-    labels = {"uz": ["Loyiha ID", "Hisob-faktura raqami", "Sana", "Yetkazib beruvchi", "Yetkazib beruvchi STIR", "Xaridor", "Xaridor STIR", "Jami summa", "Valyuta"],
-              "ru": ["Код проекта", "Номер счета", "Дата", "Поставщик", "ИНН поставщика", "Покупатель", "ИНН покупателя", "Итого", "Валюта"]}[lang]
-    write(path, list(zip(labels, [PROJECT, number, day, supplier, tin, *CONTRACTOR, amount, "UZS"])))
+def invoice(path, number, day, supplier, contract, items, lang="uz"):
+    """The official form. The two companies are written in the script of the document."""
+    buyer = ("«НАМУНА ҚУРИЛИШ» МЧЖ" if lang == "cyr" else "“NAMUNA QURILISH” MCHJ", CONTRACTOR[1])
+    official_form.save(path, number, day, supplier, buyer, items, lang=lang, contract=contract)
 
 
 def report(path):
-    write(path, [("Project ID", PROJECT), ("Date", "2026-12-18"), ("Reported stage", "Building frame, floors 1 to 6 reported")])
+    write(path, [("Loyiha ID", PROJECT), ("Sana", "2026-12-18"), ("Bosqich", "Bino karkasi, 1-6 qavatlar bajarilgan deb ko'rsatilgan")])
 
 
 def project_file(status, frame, crane, cost_to_finish):
@@ -77,20 +79,26 @@ def build(name, files, project):
     (folder / "project.json").write_text(json.dumps(project, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-BETON = "Namuna Beton MCHJ", "000000101"
-METALL = "Namuna Metall MCHJ", "000000202"
+BETON, BETON_CYR = ("“NAMUNA BETON” MCHJ", "000000101"), ("«НАМУНА БЕТОН» МЧЖ", "000000101")
+METALL = "“NAMUNA METALL” MCHJ", "000000202"
+BETON_CONTRACT, METALL_CONTRACT = ("14", (1, 9, 2026)), ("27", (15, 9, 2026))
+# Name, invented catalogue code, unit, quantity, value with VAT.
+CONCRETE = [("Beton M350", "00000000000000001", "m3", 480, 576_000_000), ("Yetkazib berish xizmati", "00000000000000002", "xizmat", 1, 24_000_000)]
+CONCRETE_CYR = [("Бетон М350", "00000000000000001", "м3", 480, 576_000_000), ("Етказиб бериш хизмати", "00000000000000002", "хизмат", 1, 24_000_000)]
+STEEL = [("Armatura A500C, 16 mm", "00000000000000003", "tonna", 25, 250_000_000)]
+STEEL_40 = [("Armatura A500C, 16 mm", "00000000000000003", "tonna", 40, 400_000_000)]
 if __name__ == "__main__":
     build("full_issues", [
         (request, "01_request.pdf", "1 700 000 000", "5 200 000 000"),
-        (invoice, "02_invoice_beton.pdf", "NB-214", "08.12.2026", *BETON, "600 000 000"),
-        (invoice, "03_invoice_beton_ru.pdf", "NB-214", "08.12.2026", "Намуна Бетон МЧЖ", BETON[1], "600 000 000", "ru"),
-        (invoice, "04_invoice_metall.pdf", "NM-58", "03.12.2026", *METALL, "250 000 000"),
-        (invoice, "05_invoice_metall.pdf", "NM-58A", "05.12.2026", *METALL, "250 000 000"),
+        (invoice, "02_invoice_beton.pdf", "NB-214", (8, 12, 2026), BETON, BETON_CONTRACT, CONCRETE),
+        (invoice, "03_invoice_beton_cyrillic.pdf", "NB-214", (8, 12, 2026), BETON_CYR, BETON_CONTRACT, CONCRETE_CYR, "cyr"),
+        (invoice, "04_invoice_metall.pdf", "NM-58", (3, 12, 2026), METALL, METALL_CONTRACT, STEEL),
+        (invoice, "05_invoice_metall.pdf", "NM-58A", (5, 12, 2026), METALL, METALL_CONTRACT, STEEL),
         (report, "06_work_report.pdf"),
     ], project_file("Stopped", (1500, 60), 200, 4300))
     build("full_clean", [
         (request, "01_request.pdf", "1 000 000 000", "5 200 000 000"),
-        (invoice, "02_invoice_beton.pdf", "NB-214", "08.12.2026", *BETON, "600 000 000"),
-        (invoice, "03_invoice_metall.pdf", "NM-58", "03.12.2026", *METALL, "400 000 000"),
+        (invoice, "02_invoice_beton.pdf", "NB-214", (8, 12, 2026), BETON, BETON_CONTRACT, CONCRETE),
+        (invoice, "03_invoice_metall.pdf", "NM-58", (3, 12, 2026), METALL, METALL_CONTRACT, STEEL_40),
         (report, "04_work_report.pdf"),
     ], project_file("In progress", (1000, 70), 0, 4250))

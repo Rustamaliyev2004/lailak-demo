@@ -4,6 +4,7 @@ from streamlit.testing.v1 import AppTest
 
 ROOT = Path(__file__).parent.parent
 app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60)
+app.query_params["lang"] = "en"
 
 
 def ok():
@@ -55,4 +56,27 @@ for page, needed in [("Evidence & benchmark", "69 / 72"), ("Satellite histories"
 radio("Workspace").set_value("Document review").run()
 app.segmented_control[0].set_value("Upload documents").run()
 ok()
+
+# The Uzbek screen is the default. Switching the language must keep the packet, the edits and the review.
+app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60).run()
+ok()
+app.selectbox(key="packet_uz").select("Full review: request with problems").run()
+app.button(key="run").click().run()
+ok()
+assert metric("Savollar") == "6"
+app.selectbox(key="full_issues_status_uz").select("In progress").run()
+app.multiselect[0].set_value([0, 2]).run()
+app.radio(key="section_uz")  # The menu is there in Uzbek.
+assert metric("Savollar") == "5"
+app.radio(key="lang").set_value("en").run()
+ok()
+assert app.selectbox(key="full_issues_status_en").value == "In progress" and app.multiselect[0].value == [0, 2]
+assert app.selectbox(key="packet_en").value == "Full review: request with problems"
+assert metric("Items to clarify") == "5", metric("Items to clarify")
+app.radio(key="lang").set_value("uz").run()
+ok()
+assert metric("Savollar") == "5"
+for page in ("Evidence & benchmark", "Satellite histories", "Pilot plan", "Document review"):
+    app.radio(key="section_uz").set_value(page).run()
+    ok()
 print("App test passed")

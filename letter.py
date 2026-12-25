@@ -13,9 +13,11 @@ INTERNAL = {"unclassified_document", "missing_request", "multiple_requests", "pr
 
 FIELDS = {
     "uz": {"project_id": "loyiha raqami", "invoice_id": "hisob-faktura raqami", "date": "sana", "supplier": "yetkazib beruvchi",
-           "amount": "summa", "currency": "valyuta", "requested_amount": "so'ralgan summa", "claimed_stage": "bajarilgan ish bosqichi"},
+           "amount": "summa", "currency": "valyuta", "requested_amount": "so'ralgan summa", "claimed_stage": "bajarilgan ish bosqichi",
+           "seller_tin": "yetkazib beruvchining STIRi", "buyer_tin": "xaridorning STIRi"},
     "ru": {"project_id": "номер проекта", "invoice_id": "номер счёта-фактуры", "date": "дата", "supplier": "поставщик",
-           "amount": "сумма", "currency": "валюта", "requested_amount": "запрашиваемая сумма", "claimed_stage": "этап выполненных работ"},
+           "amount": "сумма", "currency": "валюта", "requested_amount": "запрашиваемая сумма", "claimed_stage": "этап выполненных работ",
+           "seller_tin": "ИНН поставщика", "buyer_tin": "ИНН покупателя"},
 }
 STATUS = {
     "uz": {"Stopped": "to'xtatilgan", "Frozen": "muzlatilgan"},

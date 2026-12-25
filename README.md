@@ -25,4 +25,10 @@ The app does not verify authenticity, approve funding, predict defaults or estab
 - Project status is typed in by the officer. The app does not collect it from the ministry's site.
 - The packets `examples/full_issues` and `examples/full_clean` are invented. Tax IDs start with 000000. Rebuild them with `python3 examples/make_full_packets.py`.
 - Tests: `python3 -m unittest tests/test_checks.py` and `python3 tests/test_app.py`.
-- Not tested on real Uzbek e-invoices. The parser reads labels such as "Yetkazib beruvchi STIR: 000000101".
+
+## Official invoice form and Uzbek screen (26 December 2026)
+- `einvoice.py` reads the official form (hisobvaraq-faktura, annex 1 to the [invoice regulation](https://lex.uz/uz/docs/-4948595)) by position: number, date, contract, both companies, STIRs, VAT and total. Uzbek Latin, Uzbek Cyrillic and Russian.
+- A total is used only when the numbers on the form confirm it. Otherwise it is marked as unclear, and the totals are reported as "Could not check".
+- Annex 3 (state-funded building work) and files with two invoices are recognised, but their totals are left for a person.
+- Tested on invented invoices drawn in the official layout by `examples/official_form.py`. **Not tested on a real invoice from an e-invoice operator.** Scans of the form were tested with Apple Vision only, not with Tesseract, which the hosted site uses.
+- `uzbek.py` holds every Uzbek text next to its English text. Uzbek is the default. Add `?lang=en` to the address to open the English screen.

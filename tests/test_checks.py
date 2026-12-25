@@ -1,18 +1,23 @@
 """Run from the app folder: python3 -m unittest discover tests"""
+import ast
 import copy
 import json
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+import re
 import sys
+import tempfile
 import unittest
 
 ROOT = Path(__file__).parent.parent
-sys.path.insert(0, str(ROOT))
+sys.path[:0] = [str(ROOT), str(ROOT / "examples")]
 from engine import extract, parse_text, review
 from identity import compare_invoices, invoice_key, name_key, parse_date, tax_id
 from project_checks import NOT_CHECKED, PASSED, QUESTION, clean_project
 import letter
+from texts import T, translate
+from uzbek import UZ
 
 TODAY = date(2026, 12, 25)
 CLEAN = json.loads((ROOT / "examples/full_clean/project.json").read_text(encoding="utf-8"))
@@ -132,6 +137,94 @@ class Packets(unittest.TestCase):
         for check in r["checks"]:
             if check["group"] in ("Project status", "Budget and payments"):
                 self.assertEqual(check["result"], NOT_CHECKED, check)
+
+
+SELLER, BUYER = ("“NAMUNA BETON” MCHJ", "000000101"), ("“NAMUNA QURILISH” MCHJ", "000000302")
+ITEMS = [("Beton M350", "00000000000000001", "m3", 400, 480_000_000), ("Yetkazib berish xizmati", "00000000000000002", "xizmat", 1, 120_000_000)]
+
+
+@unittest.skipUnless(Path("/System/Library/Fonts/Supplemental/Arial.ttf").exists(), "The forms are drawn with macOS Arial")
+class OfficialForm(unittest.TestCase):
+    """Invented invoices drawn in the layout of the official form. They are not real invoices."""
+
+    def read(self, number="NB-214", seller=SELLER, buyer=BUYER, items=ITEMS, pages=1, **options):
+        import pymupdf
+        from official_form import draw
+        with tempfile.TemporaryDirectory() as folder:
+            path, pdf = Path(folder) / "invoice.pdf", pymupdf.open()
+            for i in range(pages):
+                draw(pdf, number if not i else f"{number}-{i}", (8, 12, 2026), seller, buyer, items, **options)
+            pdf.save(path)
+            return extract(path)
+
+    def test_layouts(self):
+        cyrillic = dict(seller=("«НАМУНА БЕТОН» МЧЖ", "000000101"), buyer=("«НАМУНА ҚУРИЛИШ» МЧЖ", "000000302"))
+        long_name = ("“NAMUNA BETON VA TEMIR-BETON BUYUMLARI ISHLAB CHIQARISH ZAVODI” mas’uliyati cheklangan jamiyati", "000000101")
+        for options in ({}, dict(lang="cyr", **cyrillic), dict(lang="ru", **cyrillic), dict(title_first=True), dict(stacked=True), dict(vat=False),
+                        dict(decimals=0), dict(pad=1, decimals=0), dict(seller=long_name)):
+            with self.subTest(options=options):
+                d = self.read(**options)
+                f = d["fields"]
+                self.assertEqual((d["kind"], d["form"]), ("invoice", "official"))
+                self.assertEqual((f["invoice_id"], f["date"], f["contract"], f["contract_date"]), ("NB-214", "2026-12-08", "14", "2026-09-01"))
+                self.assertEqual((f["seller_tin"], f["buyer_tin"], f["amount"], f["currency"]), ("000000101", "000000302", "600000000.00", "UZS"))
+                self.assertFalse([k for k in f if k.endswith("_ambiguous")])
+                self.assertEqual(name_key(f["buyer"]), name_key("Namuna Qurilish MCHJ"))
+
+    def test_table_over_two_pages(self):
+        d = self.read(items=[(f"Armatura {i}", "00000000000000003", "tonna", 3, 20_000_000) for i in range(1, 31)])
+        self.assertEqual((len(d["pages"]), d["fields"]["amount"], d["references"]["amount"]["page"]), (2, "600000000.00", 2))
+
+    def test_unproved_total_is_marked(self):
+        self.assertTrue(self.read(total=601_000_000)["fields"]["amount_ambiguous"])
+        self.assertTrue(self.read(extra=("SHNQ normativ shifri 4.01-06",))["fields"]["amount_ambiguous"])
+
+    def test_digits_that_may_be_split_are_not_used(self):
+        # 857 + 142 = 999 looks like a correct sum if "107 142 857" is cut into three numbers.
+        from einvoice import Word, amounts
+        row = [Word(x, 0, x + 15, 10, text, 1) for x, text in ((0, "119"), (22, "999"), (44, "999"))]
+        self.assertFalse(amounts(row)[1])
+
+    def test_missing_and_invalid_tax_id(self):
+        self.assertNotIn("seller_tin", self.read(seller=(SELLER[0], "________"))["fields"])
+        self.assertTrue(self.read(seller=(SELLER[0], "00000010"))["fields"]["seller_tin_invalid"])
+
+    def test_two_invoices_in_one_file(self):
+        f = self.read(pages=2)["fields"]
+        self.assertTrue(f["invoice_id_ambiguous"] and f["amount_ambiguous"])
+
+    def test_review(self):
+        asked = request("1200000000.00", borrower_tin="000000301", contractor_tin="000000302")
+        r = review([asked, self.read(), self.read()], today=TODAY)
+        self.assertEqual(codes(r), ["repeated_invoice"])
+        r = review([request("600000000.00", contractor_tin="000000999"), self.read()], today=TODAY)
+        self.assertEqual(codes(r), ["buyer_mismatch"])
+        r = review([request("600000000.00"), self.read(total=601_000_000)], today=TODAY)
+        self.assertEqual(result_of(r, "Invoices against the request"), NOT_CHECKED)
+
+
+class Uzbek(unittest.TestCase):
+    def test_every_text_has_a_pair(self):
+        needed = set()
+        for file in ("engine.py", "project_checks.py", "app.py"):
+            for node in ast.walk(ast.parse((ROOT / file).read_text(encoding="utf-8"))):
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ("T", "_", "safe") and node.args and isinstance(node.args[0], ast.Constant):
+                    needed.add(node.args[0].value)
+        self.assertEqual({x for x in needed if x not in UZ}, set())
+        for english, uzbek in UZ.items():
+            extra = set(re.findall(r"{(\w+)}", uzbek)) - set(re.findall(r"{(\w+)}", english))
+            self.assertFalse(extra, english)
+
+    def test_findings_and_checks(self):
+        project = json.loads((ROOT / "examples/full_issues/project.json").read_text(encoding="utf-8"))
+        r = review(DOCS["full_issues"], project, today=TODAY)
+        for text in [f["message"] for f in r["findings"]] + [c[k] for c in r["checks"] for k in ("group", "check", "result", "detail")]:
+            self.assertIn(getattr(text, "template", text), {**UZ, "30.10.2027.": ""})
+            self.assertEqual(translate(text, "en"), str(text))
+
+    def test_names_from_documents_are_not_translated(self):
+        self.assertEqual(translate(T("Buyer STIR missing: {files}.", files="Date"), "uz"), "Xaridorning STIRi yo'q: Date.")
+        self.assertEqual(copy.deepcopy(T("Both total {total}.", total="{x}")), "Both total {x}.")
 
 
 class ProjectFile(unittest.TestCase):
