@@ -2,6 +2,7 @@
 
 The project file is typed in or loaded by the officer. Nothing is collected from a public
 site automatically. A blank value means "could not check". It is never treated as zero.
+Every message is a T, so the Uzbek screen can find its pair in uzbek.py.
 """
 from datetime import date
 from decimal import Decimal, InvalidOperation
