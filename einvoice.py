@@ -25,11 +25,11 @@ BUYER = ("sotib oluvchi", "сотиб олувчи", "xaridor", "харидор"
 # Scan readers often write ҳ, қ, ғ and ў as х, к, г and у.
 TITLE = re.compile(r"(?<!\w)(?:hisobvaraq|[ҳх]исобвара[қк]|(?:hisob|[ҳх]исоб|сч[её]т)\s*-\s*(?:faktura|фактура))(?!\w)(?!\s*(?::|raqami|ра[қк]ами))", re.I)
 TOTAL = re.compile(r"^(?:jami|жами|итого|всего)(?!\w)", re.I)
-TABLE_HEAD = re.compile(r"(?:^|\s)(?:t/r|т/р|№\s*п/п)(?!\w)|(?:lar|лар)\s+(?:nomi|номи)(?!\w)|наименование\s+товар", re.I)
+TABLE_HEAD = re.compile(r"(?:^|\s)(?:t/r|т/р|№\s*п/п)(?!\w)|(?:lar|лар)\s+(?:nomi|номи)(?!\w)|наименование\s+(?:товар|работ|услуг|продукц)", re.I)
 # The separate form for state-funded building work. Its totals are per year and per month.
 WORKS_FORM = re.compile(r"normativ\s+shifr|норматив\s+шифр|shnq|шнқ", re.I)
 AFTER_NAME = re.compile(r"^(?:manzil|манзил|адрес|yetkazib beruvchining|етказиб берувчининг|sotib oluvchining|сотиб олувчининг|identifikatsiya|идентификаци|raqami|ра[қк]ами|\(?(?:stir|стир|инн|inn)|qqs|[қк][қк]с|регистрационный|bank|банк|р/с|h/r|mfo|мфо)", re.I)
-TIN = re.compile(r"(?:stir|стир|инн|inn|jshshir|жшшир|пинфл)(?:\s*/\s*\w+)?\s*\)?\s*:?\s*_*\s*(\d[\d ]{3,16}\d)", re.I)
+TIN = re.compile(r"(?:stir|стир|инн|inn|jshshir|жшшир|пинфл)(?:\s*/\s*\w+)?\s*\)?\s*:?\s*_*\s*(\d{14}(?!\d)|\d{9}(?!\d)|\d[\d ]{3,16}\d)", re.I)
 
 CENT = Decimal("0.02")
 MONTHS = [("yanvar", "январ"), ("fevral", "феврал"), ("mart", "март"), ("aprel", "апрел"), ("may", "май", "мая"),
@@ -45,7 +45,7 @@ DATES = [
 NUMBER = r"([\w/.\-]*?\d[\w/.\-]*?)"
 SIGN = r"(?:№|(?<!\w)N[o°º]\.?(?!\w)|#)"
 OF = r"(?:\s*-?\s*(?:yildagi|йилдаги|dagi|даги|dan|дан|yil|йил|г\.?|года?)(?!\w))*"
-SON = r"\s*-?\s*(?:son|сон)(?:li|ли)?(?!\w)"
+SON = r"\s*-?\s*(?:son|[cс][oо0][nнh])(?:li|ли)?(?!\w)"  # A scan reader can mix the two alphabets.
 DAY = r"<(\d{4}-\d\d-\d\d)>"
 # "14-son shartnomaga" points back to the number. "Shartnoma № 14" and "к договору № 14" point forward.
 BACK = r"(?:shartnoma|шартнома)\w*"
@@ -64,6 +64,7 @@ INVOICE = [
 def tidy(text):
     text = re.sub("[\u00ad\u2010-\u2015\u2212]", "-", str(text)).replace("\u00a0", " ").replace("\u202f", " ")
     text = re.sub("[“”„«»]", '"', text)
+    text = re.sub(r"(?<!\w)N[º°](?=\s*\d)", "№", text)  # One reader writes № in this way.
     return re.sub("[ʻʼ‘’`´]", "'", text)
 
 
@@ -105,7 +106,10 @@ def rows_of(words):
     rows = []
     for word in sorted(words, key=lambda w: (w.y0 + w.y1) / 2):
         middle = (word.y0 + word.y1) / 2
-        if rows and abs(middle - rows[-1][0]) <= 0.45 * (word.y1 - word.y0):
+        height = word.y1 - word.y0
+        if rows and not re.search(r"\w", word.text):
+            height = max(height, rows[-1][1][0].y1 - rows[-1][1][0].y0)  # A dash has a very low box.
+        if rows and abs(middle - rows[-1][0]) <= 0.45 * height:
             rows[-1][1].append(word)
         else:
             rows.append([middle, [word]])
@@ -144,9 +148,15 @@ def mark_dates(text):
     return re.sub(r"\s+", " ", text)
 
 
+def repair_day(text):
+    """A scan reader can write «01» as к01э, and 07 as O7. The month next to it shows that this is a day."""
+    pattern = r"((?:yil|йил)\w*\s*,?\s*)[\"'кkвb<(]*\s*([0-9OoОо]{1,2})\s*[\"'эз>)]*\s*-?\s*(?=" + MONTH + ")"
+    return re.sub(pattern, lambda m: m[1] + re.sub("[OoОо]", "0", m[2]) + " ", text, flags=re.I)
+
+
 def read_heading(text):
     """Invoice number and date, contract number and date. Several different answers mean "unclear"."""
-    text, fields = mark_dates(text), {}
+    text, fields = mark_dates(repair_day(text)), {}
     for pattern in CONTRACT:
         match = pattern.search(text)
         if match:
@@ -201,10 +211,17 @@ def amounts(row):
     """
     cells, clear = [], True
     for word in row:
-        if cells and re.fullmatch(r"\d{3}(?:[.,]\d{1,2})?", word.text) and re.fullmatch(r"\d{1,3}(?: \d{3})*", cells[-1][0]):
+        if word.part is not None:
+            # A leftover piece of a table line can stick to a number.
+            word = word._replace(text=word.text.strip("|_"))
+            if not word.text:
+                continue
+        # A scan can lose a narrow space: "1214 137 500.00". Every total still needs a second proof.
+        lead = r"\d{1,6}(?: \d{3})*" if word.part is not None else r"\d{1,3}(?: \d{3})*"
+        if cells and re.fullmatch(r"\d{3}(?:[.,]\d{1,2})?", word.text) and re.fullmatch(lead, cells[-1][0]):
             last = cells[-1][1]
             gap = (word.x0 - last.x1) / ((word.x1 - word.x0) / len(word.text))
-            if gap < 0.75 or (gap < 1.2 and word.part is not None and word.part == last.part):
+            if gap < 0.75 or (gap < 1.5 and word.part is not None and word.part == last.part):
                 cells[-1] = [cells[-1][0] + " " + word.text, word]
                 continue
             clear = clear and gap > 2
@@ -220,6 +237,16 @@ def amounts(row):
         if re.fullmatch(r"\d+(?:\.\d{1,2})?", text):
             values.append(Decimal(text))
     return values, clear
+
+
+def column_numbers(row):
+    """The row 1, 2, 3 ... under the header. A scan can lose some of its numbers."""
+    return all(re.fullmatch(r"\d{1,2}[.)]?|\||[a-zа-я]", w.text, re.I) for w in row) and sum(w.text[0].isdigit() for w in row) >= 4
+
+
+def before_words(row):
+    """Leave out the sum in words: "207000,00 (ikki yuz yetti ming so'm 00 tiyin)"."""
+    return row[:next((i for i, w in enumerate(row) if i and w.text.startswith("(")), len(row))]
 
 
 def split_sum(values):
@@ -238,6 +265,7 @@ def read_total(rows, start):
     Proof 1: in the same row, value + VAT = value with VAT.
     Proof 2: the item rows, each proved in the same way, add up to it.
     """
+    rows = [before_words(row) if TOTAL.match(line(row).strip(' :"')) else row for row in rows]
     found = [i for i in range(start, len(rows)) if TOTAL.match(line(rows[i]).strip(' :"')) and amounts(rows[i])[0]]
     if not found:
         return None
@@ -249,7 +277,7 @@ def read_total(rows, start):
     for row in rows[start:found[0]]:
         numbers, good = amounts(row)
         # The form has a row of column numbers under the header. It is not an item.
-        if not re.fullmatch(r"\d{1,3}\.?", row[0].text) or len(numbers) < 4 or numbers == list(range(1, len(numbers) + 1)):
+        if not re.fullmatch(r"\d{1,3}\.?", row[0].text) or len(numbers) < 4 or column_numbers(row):
             continue
         order.append(int(row[0].text.strip(".")))
         items.append((numbers[-1], good and split_sum(numbers[1:])))
@@ -259,6 +287,67 @@ def read_total(rows, start):
     one_total = len({amounts(rows[i])[0][-1] for i in found}) == 1
     sure = one_total and (items_agree if items_proved else bool(split))
     return {"total": total, "sure": sure, "split": split, "page": rows[found[0]][0].page}
+
+
+def read_items(words):
+    """The item lines of the form: name, unit, quantity, price without VAT, value without VAT, value with VAT.
+
+    A line is "proved" if value + VAT = value with VAT, and quantity x price = value. A line with clear
+    embedded numbers that fails the second rule is "wrong". Everything else is only "unread".
+    """
+    rows = rows_of(words)
+    head = next((i for i, row in enumerate(rows) if TABLE_HEAD.search(line(row))), None)
+    if head is None:
+        return []
+    items, name_end = [], None
+    for row in rows[head:]:
+        if TOTAL.match(line(row).strip(' :"')) and amounts(row)[0]:
+            break
+        numbers, clear = amounts(row)
+        numbered = re.fullmatch(r"\d{1,3}\.?", row[0].text) and len(numbers) >= 4 and not column_numbers(row)
+        if not numbered:
+            # The rest of a long name stands under its first line.
+            if items and name_end and all(w.x1 <= name_end + 2 and w.x0 >= items[-1]["x"] - 5 for w in row):
+                items[-1]["name"] += " " + line(row)
+            continue
+        code = next((i for i, w in enumerate(row[1:], 1) if re.fullmatch(r"\d{8,}", w.text)), None)
+        if code:
+            unit = next((i for i, w in enumerate(row[1:], 1) if i > code and re.search(r"[^\W\d]", w.text)), None)
+        else:
+            # Some programs leave the code column out. The unit is then the word just before the first quantity.
+            unit = next((i for i in range(len(row) - 2, 1, -1) if re.search(r"[^\W\d]", row[i].text) and re.match(r"\d", row[i + 1].text)), None)
+            code = unit
+        if not code or not unit or code == 1:
+            items.append({"name": line(row[1:code]) if code and code > 1 else "", "state": "unread", "x": row[1].x0})
+            name_end = row[code].x0 if code else None
+            continue
+        name_end = row[code].x0
+        first = next((i for i in range(unit, len(row)) if re.match(r"\d", row[i].text) and i > unit), None)
+        item = {"name": line(row[1:code]), "unit": line(row[unit:first]) if first else row[unit].text, "state": "unread", "x": row[1].x0}
+        items.append(item)
+        if not first:
+            continue
+        values, clear = amounts(row[first:])
+        split = split_sum(values) if values else None
+        if not split:
+            continue
+        net = split[0]
+        # "12.500" can be a quantity of 12.5 or of 12500. The product shows which one is right.
+        raw = row[first].text.replace(",", ".")
+        quantities = [Decimal(raw)] if re.fullmatch(r"\d+\.\d{1,6}", raw) else []
+        quantities += [v for v in values[:1] if v not in quantities]
+        if re.fullmatch(r"\d{1,3}\.\d{3}", raw):
+            quantities.append(Decimal(raw.replace(".", "")))
+        good = [(q, p) for q in quantities for p in values[:-1] if q > 0 and abs(q * p - net) <= q * Decimal("0.006") + CENT]
+        if good and clear:
+            quantity, price = next(((q, p) for q, p in good if p != net or q == 1), good[0])
+            item.update(state="proved", quantity=quantity, price=price, net=net, gross=values[-1])
+        elif clear and row[0].part is None and len(values) == (5 if split[1] else 4) and values[0] == quantities[0]:
+            item.update(state="wrong", quantity=values[0], price=values[1], net=net, gross=values[-1])
+    for item in items:
+        item.pop("x")
+        item["name"] = re.sub(r"\s+", " ", item["name"]).strip()
+    return items
 
 
 def read_invoice(words):

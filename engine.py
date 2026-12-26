@@ -1,9 +1,14 @@
 """Local document evidence extraction and deterministic review. No credit decisions."""
 from pathlib import Path
 from decimal import Decimal, InvalidOperation
-import hashlib, json, re, subprocess, tempfile, time,sys,shutil,csv,io
+import hashlib, json, re, subprocess, tempfile, time,sys
 import pymupdf as fitz
 import einvoice
+import evidence
+import expert_review
+import scan_reader
+from PIL import Image
+from materials import EXCHANGE,check_materials,standard_unit,unique_invoices
 from identity import tax_id,parse_date,compare_invoices,names_alike
 from texts import T
 from contractor import check_contractor
@@ -92,49 +97,71 @@ def parse_text(text):
   if parsed:fields["date"]=parsed.isoformat()
   else:fields["date_unverified"]=True
  return fields
+def apple_reader():
+ """The Mac's own scan reader, if this folder is on a Mac that has it. The public site uses Tesseract."""
+ if sys.platform!="darwin":return None
+ return next((p for p in (ROOT/"vision_ocr",ROOT.parent/"document_mvp"/"vision_ocr") if p.exists()),None)
+def picture_of(page):
+ """One PDF page as a picture. Tesseract needs about 3300 pixels on the long side, Apple Vision needs less."""
+ return page.get_pixmap(dpi=180 if apple_reader() else max(72,int(min(280,3300*72/max(page.rect.width,page.rect.height)))))
+def confirm_number(path,fields,refs,pages):
+ """Tesseract can take N for M. A number that reads differently the second time is marked as unclear."""
+ number=fields.get("invoice_id")
+ if not number or fields.get("invoice_id_ambiguous"):return
+ page=next(p for p in pages if p["page"]==refs["invoice_id"]["page"])
+ if page["method"]!="Tesseract server OCR":return
+ with tempfile.TemporaryDirectory() as tmp:
+  picture=path
+  if path.suffix.lower()==".pdf":
+   picture=Path(tmp)/"page.png"
+   with fitz.open(path) as doc:picture_of(doc[page["page"]-1]).save(picture)
+  again=scan_reader.second_reading(picture,page["regions"],number)
+ if again:fields["invoice_id"]=again
+ else:fields["invoice_id_ambiguous"]=True;refs["invoice_id_ambiguous"]=refs["invoice_id"]
 def ocr_image(path,provider="local"):
  if provider=="baidu":
   from baidu_backend import read_public_sample
   return read_public_sample(path)
 
- if sys.platform!='darwin' or not (ROOT/'vision_ocr').exists():
-  binary=shutil.which('tesseract')
-  if not binary:raise RuntimeError(T("Scan OCR is not installed on this server. Embedded-text PDFs can still be processed."))
-  proc=subprocess.run([binary,str(path),'stdout','-l','eng+rus+uzb','--psm','6','tsv'],capture_output=True,text=True,timeout=45)
-  if proc.returncode:raise RuntimeError(T("Server scan reader failed. Try a clearer page or an embedded-text PDF."))
-  groups={}
-  for row in csv.DictReader(io.StringIO(proc.stdout),delimiter='\t'):
-   text=(row.get('text') or '').strip()
-   if not text:continue
-   key=(row.get('page_num'),row.get('block_num'),row.get('par_num'),row.get('line_num'))
-   groups.setdefault(key,[]).append(row)
-  result=[]
-  for rows in groups.values():
-   x=min(int(r['left']) for r in rows);y=min(int(r['top']) for r in rows)
-   right=max(int(r['left'])+int(r['width']) for r in rows);bottom=max(int(r['top'])+int(r['height']) for r in rows)
-   confs=[float(r['conf']) for r in rows if float(r['conf'])>=0]
-   words=[{'text':r['text'],'bbox':[int(r['left']),int(r['top']),int(r['left'])+int(r['width']),int(r['top'])+int(r['height'])]} for r in rows]
-   result.append({'text':' '.join(r['text'] for r in rows),'confidence':sum(confs)/len(confs)/100 if confs else None,'bbox':[x,y,right,bottom],'bbox_units':'pixels','words':words})
-  return result
- binary=ROOT/'vision_ocr'
+ binary=apple_reader()
+ if not binary:
+  if not scan_reader.tesseract():raise RuntimeError(T("Scan OCR is not installed on this server. Embedded-text PDFs can still be processed."))
+  try:return scan_reader.read(path)
+  except (RuntimeError,subprocess.TimeoutExpired):raise RuntimeError(T("Server scan reader failed. Try a clearer page or an embedded-text PDF."))
  proc=subprocess.run([str(binary),str(path)],capture_output=True,text=True,timeout=45)
  if proc.returncode:raise RuntimeError(T("Local scan reader failed."))
  return json.loads(proc.stdout)
 
-def extract(path,force_ocr=False,provider="local"):
- path=Path(path);start=time.perf_counter();pages=[];layout=[]
+def file_changes(path,fields):
+ """What an older version inside the same PDF says differently. An unreadable older version is skipped."""
+ found={}
+ for data in evidence.earlier_versions(path.read_bytes()):
+  with tempfile.TemporaryDirectory() as tmp:
+   old=Path(tmp)/"old.pdf";old.write_bytes(data)
+   try:
+    with fitz.open(old) as doc:
+     if doc.needs_pass or len(doc)>30 or not any(p.get_text().strip() for p in doc):continue
+     with fitz.open(path) as sent:gone=evidence.replaced_numbers(doc,sent)
+    pairs=evidence.changes(extract(old,history=False)["fields"],fields)
+    if gone and not pairs:pairs={"numbers":gone}
+    for k,pair in pairs.items():found.setdefault(k,pair)
+   except Exception:continue
+ return found
+def extract(path,force_ocr=False,provider="local",history=True):
+ path=Path(path);start=time.perf_counter();pages=[];layout=[];lines=[];changes={};photo=None
  if path.suffix.lower()==".pdf":
   with fitz.open(path) as doc:
    if doc.needs_pass:raise ValueError(T("Encrypted PDF: supply an unlocked public or approved sample."))
-   if len(doc)>5:raise ValueError(T("Public demo limit: 5 pages per PDF."))
+   # An expert review is often longer. Its text is embedded, so it is fast to read.
+   if len(doc)>5 and not (len(doc)<=30 and expert_review.is_review(doc[0].get_text())):raise ValueError(T("Public demo limit: 5 pages per PDF."))
    with tempfile.TemporaryDirectory() as tmp:
     for i,page in enumerate(doc):
      text=page.get_text(sort=True)
      if force_ocr or len(text.strip())<25:
-      image=Path(tmp)/f"p{i}.png";picture=page.get_pixmap(dpi=180);picture.save(image)
+      image=Path(tmp)/f"p{i}.png";picture=picture_of(page);picture.save(image)
       records=ocr_image(image,provider=provider)
       text="\n".join(r["text"] for r in records)
-      method=("Apple Vision OCR" if sys.platform=="darwin" and (ROOT/"vision_ocr").exists() else "Tesseract server OCR") if provider=="local" else "Baidu Unlimited OCR 2 official demo"
+      method=("Apple Vision OCR" if apple_reader() else "Tesseract server OCR") if provider=="local" else "Baidu Unlimited OCR 2 official demo"
       if provider=="local":layout.append((einvoice.scan_words(records,i+1,picture.width,picture.height),picture.height))
      else:
       records=[{"text":b[4],"bbox":list(b[:4]),"confidence":None} for b in page.get_text("blocks") if len(b)>4]
@@ -143,10 +170,12 @@ def extract(path,force_ocr=False,provider="local"):
      fields=parse_text(text)
      pages.append({"page":i+1,"text":text,"fields":fields,"method":method,"regions":records})
  else:
-  records=ocr_image(path,provider=provider);text="\n".join(r["text"] for r in records)
+  with Image.open(path) as picture:paper=evidence.paper_share(picture)
+  # A site photo is not sent to the text reader.
+  records=[] if paper<0.15 else ocr_image(path,provider=provider);text="\n".join(r["text"] for r in records)
   if provider=="local":
    picture=fitz.Pixmap(str(path));layout.append((einvoice.scan_words(records,1,picture.width,picture.height),picture.height))
-  pages=[{"page":1,"text":text,"fields":parse_text(text),"method":(("Apple Vision OCR" if sys.platform=="darwin" and (ROOT/"vision_ocr").exists() else "Tesseract server OCR") if provider=="local" else "Baidu Unlimited OCR 2 official demo"),"regions":records}]
+  pages=[{"page":1,"text":text,"fields":parse_text(text),"method":(("Apple Vision OCR" if apple_reader() else "Tesseract server OCR") if provider=="local" else "Baidu Unlimited OCR 2 official demo"),"regions":records}]
  merged={}
  for page in pages:
   for k,v in page["fields"].items():
@@ -158,10 +187,20 @@ def extract(path,force_ocr=False,provider="local"):
  # The official invoice form has side-by-side companies and a table, so it is read by position.
  official=einvoice.read_invoice(einvoice.stack(layout))
  if official:
-  kind="invoice";merged,where=official
+  kind="invoice";merged,where=official;lines=[{k:str(v) for k,v in x.items()} for x in einvoice.read_items(einvoice.stack(layout))]
   refs={k:{"file":path.name,"page":where[k]} for k in merged}
   for page in pages:page["fields"]={k:v for k,v in merged.items() if where[k]==page["page"]}
- return {"form":"official" if official else None,"file":path.name,"sha256":hashlib.sha256(path.read_bytes()).hexdigest(),"kind":kind,"fields":merged,"references":refs,"pages":pages,"seconds":round(time.perf_counter()-start,3)}
+ review_fields=expert_review.read("\n".join(p["text"] for p in pages)) if kind!="invoice" else None
+ if review_fields:
+  kind="expert_review";merged=review_fields;cost=merged.get("approved_cost")
+  refs={k:{"file":path.name,"page":expert_review.page_of(Decimal(cost),[p["text"] for p in pages]) if k.startswith("approved_cost") else 1} for k in merged}
+  for page in pages:page["fields"]={k:v for k,v in merged.items() if refs[k]["page"]==page["page"]}
+ if kind=="unknown" and path.suffix.lower()!=".pdf" and paper<0.4 and sum(c.isalpha() for c in pages[0]["text"])<80:
+  kind="photo";photo=evidence.read_photo(path);pages[0]["method"]="Photo, not read as text"
+  merged={k:str(photo[k]) for k in ("taken","latitude","longitude") if k in photo};refs={k:{"file":path.name,"page":1} for k in merged}
+ if history and path.suffix.lower()==".pdf" and not force_ocr:changes=file_changes(path,merged)
+ if kind=="invoice" and provider=="local":confirm_number(path,merged,refs,pages)
+ return {"form":"official" if official else None,"items":lines,"changes":changes,"photo":photo,"file":path.name,"sha256":hashlib.sha256(path.read_bytes()).hexdigest(),"kind":kind,"fields":merged,"references":refs,"pages":pages,"seconds":round(time.perf_counter()-start,3)}
 def invoice_record(d):
  f=d["fields"]
  clean=lambda k:f.get(k) if not f.get(k+"_ambiguous") else None
@@ -169,6 +208,27 @@ def invoice_record(d):
 def earlier_record(row):
  from project_checks import number,as_date
  return {"file":PROJECT_FILE,"supplier":str(row.get("supplier") or "").strip(),"tin":tax_id(row.get("tin")),"number":str(row.get("number") or "").strip(),"amount":number(row.get("amount")),"currency":str(row.get("currency") or "").upper(),"date":as_date(row.get("date")),"where":str(row.get("where") or "").strip() or T("earlier request")}
+def next_project(documents,project,today=None):
+ """The bank's own file after this request is paid. The next request is then compared with this one."""
+ import copy
+ from datetime import date
+ after=copy.deepcopy(project);request=next((d["fields"] for d in documents if d["kind"]=="request"),{})
+ where=", ".join(x for x in (str(project.get("project_id") or request.get("project_id") or "").strip(),str(request.get("date") or "")) if x)
+ rows=after.setdefault("earlier_invoices",[])
+ for d in unique_invoices([d for d in documents if d["kind"]=="invoice"]):
+  r=invoice_record(d);rows.append({"where":where,"supplier":r["supplier"],"tin":r["tin"],"number":r["number"],"amount":float(r["amount"]) if r["amount"] is not None else None,"currency":r["currency"],"date":r["date"].isoformat() if r["date"] else None})
+ after["earlier_photos"]=(after.get("earlier_photos") or [])+[{"where":where,"date":d["photo"].get("taken"),"fingerprint":d["photo"]["fingerprint"]} for d in documents if d["kind"]=="photo"]
+ added={r["name"]:r["now"] for r in check_materials(Report(),project,documents,today or date.today(),LIMITS)}
+ for row in after.get("materials") or []:
+  unit=standard_unit(row.get("unit"));now=added.get(str(row.get("material") or "").strip())
+  if unit and now and row.get("used_before") is not None:row["used_before"]=float(Decimal(str(row["used_before"]))+now/unit[0])
+ for row in after.get("budget") or []:
+  if row.get("paid") is not None and row.get("request") is not None:row["paid"]=row["paid"]+row["request"]
+  row["request"]=None
+ asked=request.get("requested_amount")
+ if asked and after.get("loan_left") is not None:after["loan_left"]=max(0,after["loan_left"]-float(asked))
+ after["review_date"]=None
+ return after
 def review(documents,project=None,limits=None,today=None):
  """project is the bank's own file: record, budget, earlier invoices. Everything in it is optional."""
  from datetime import date
@@ -226,7 +286,7 @@ def review(documents,project=None,limits=None,today=None):
  # Document checks.
  group="Documents"
  for d in documents:
-  required={"invoice":["project_id","invoice_id","date","supplier","amount","currency"],"request":["project_id","date","requested_amount","currency"],"work_report":["project_id","date","claimed_stage"]}.get(d["kind"],[])
+  required={"invoice":["project_id","invoice_id","date","supplier","amount","currency"],"request":["project_id","date","requested_amount","currency"],"work_report":["project_id","date","claimed_stage"],"expert_review":["review_id"]}.get(d["kind"],[])
   # The official form has no project ID. The buyer's STIR links it to the request, see "Buyer on invoices".
   if d.get("form")=="official":required=["invoice_id","date","supplier","seller_tin","buyer_tin","amount"]
   missing=[k for k in required if d["fields"].get(k) in (None,"") or d["fields"].get(k+"_ambiguous") or d["fields"].get(k+"_requires_review") or (k=="date" and d["fields"].get("date_unverified"))]
@@ -259,4 +319,7 @@ def review(documents,project=None,limits=None,today=None):
  check_status(report,project.get("record"),usable,today,limits)
  check_contractor(report,project,usable,today,limits)
  check_budget(report,project,usable,today,limits)
- return {"findings":findings,"checks":report.checks,"review_date":today.isoformat(),"invoice_count":len(invoices),"requested_amount":str(requested) if requested is not None else None,"listed_total":str(total) if total is not None else None,"currency":next(iter(currencies)) if len(currencies)==1 else None,"method":"Fields read by label, or by position on the official invoice form; local pretrained OCR when needed, exact Decimal arithmetic and explicit rules.","limits":["Synthetic test examples do not establish performance on bank records.","A discrepancy requires clarification; it is not proof of fraud.","Amounts must be checked against source pages before a funding decision.","Project status and budget come from the bank's own file. The app does not look them up.","The rating and the bad-faith register describe the company, not this building.","No construction percentage, structural safety or payment approval is inferred."],"documents":documents}
+ expert_review.check_review(report,project,documents,usable,today,limits)
+ check_materials(report,project,documents,today,limits)
+ evidence.check_files(report,project,documents,{"day":parse_date(usable.get("date"))},today,limits)
+ return {"findings":findings,"checks":report.checks,"review_date":today.isoformat(),"invoice_count":len(invoices),"requested_amount":str(requested) if requested is not None else None,"listed_total":str(total) if total is not None else None,"currency":next(iter(currencies)) if len(currencies)==1 else None,"method":"Fields read by label, or by position on the official invoice form; local pretrained OCR when needed, exact Decimal arithmetic and explicit rules.","limits":["Synthetic test examples do not establish performance on bank records.","A discrepancy requires clarification; it is not proof of fraud.","Amounts must be checked against source pages before a funding decision.","Project status and budget come from the bank's own file. The app does not look them up.","The rating and the bad-faith register describe the company, not this building.","Exchange prices are one week of public deals. Small purchases and delivery can cost more.","A photo match, a crop or a changed file can have an honest reason.","No construction percentage, structural safety or payment approval is inferred."],"documents":documents}

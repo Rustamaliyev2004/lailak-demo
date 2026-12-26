@@ -13,9 +13,9 @@ from texts import T
 PASSED, QUESTION, NOT_CHECKED = "Passed", "Needs a question", "Could not check"
 PROJECT_FILE = "Bank project file"
 STATUSES = {"In progress": "Jarayonda", "Stopped": "To'xtatilgan", "Frozen": "Muzlatilgan"}
-# Starting values for the demo. A bank would set its own.
 # Starting values for the demo. Each bank should set its own.
-LIMITS = {"progress_gap": 5, "schedule_gap": 15, "record_age_days": 30, "lookup_age_days": 7, "rating_age_days": 45}
+LIMITS = {"progress_gap": 5, "schedule_gap": 15, "record_age_days": 30, "lookup_age_days": 7, "rating_age_days": 45,
+          "price_gap": 25, "price_age_days": 45, "photo_age_days": 45, "photo_distance_m": 1000}
 
 
 def number(value):
@@ -46,10 +46,12 @@ def percent(value):
 
 RECORD_FIELDS = ("status", "checked_on", "contractor", "contractor_tin", "deadline")
 BUDGET_FIELDS = ("line", "budget", "paid", "request", "inspected")
+MATERIAL_FIELDS = ("material", "unit", "needed", "used_before", "price")
+PHOTO_FIELDS = ("where", "date", "fingerprint")
 EARLIER_FIELDS = ("where", "supplier", "tin", "number", "amount", "currency", "date")
 REGISTER_FIELDS = ("tin", "name", "viewed_on", "category", "rated", "bad_faith", "bad_faith_from", "bad_faith_to")
 RATING_FIELDS = ("date", "rating", "score")
-FILE_FIELDS = ("project_id", "currency", "review_date", "start_date", "loan_left", "own_funds_left", "cost_to_finish", "min_rating")
+FILE_FIELDS = ("project_id", "currency", "review_date", "start_date", "loan_left", "own_funds_left", "cost_to_finish", "min_rating", "site_latitude", "site_longitude")
 
 
 def clean_project(raw):
@@ -75,6 +77,8 @@ def clean_project(raw):
     result["ratings"] = table("ratings", RATING_FIELDS)
     result["budget"] = table("budget", BUDGET_FIELDS)
     result["earlier_invoices"] = table("earlier_invoices", EARLIER_FIELDS)
+    result["materials"] = table("materials", MATERIAL_FIELDS)
+    result["earlier_photos"] = table("earlier_photos", PHOTO_FIELDS)
     if not any(any(v.values()) if isinstance(v, dict) else v for v in result.values()):
         raise ValueError(T("No project details were found in this file."))
     return result

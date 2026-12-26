@@ -1,0 +1,29 @@
+{
+ "date": "2026-12-26",
+ "tests": [
+  {
+   "what": "Scanned invoice forms, the reader of the public site",
+   "data": "60 invented invoices in the official layout, in Uzbek Latin, Uzbek Cyrillic and Russian. The reader had not seen them before.",
+   "result": "Totals read correctly: 59 of 60. The earlier version read 0 of 60. Seller’s STIR 59, date 56, number 52. One number was wrong. The rest were marked as unclear.",
+   "limit": "We made the scans with a program. Real scans and phone photos can be worse."
+  },
+  {
+   "what": "Approved cost in the expert review",
+   "data": "53 real reviews from the ministry’s public site, 2023 and early 2024. The rules were fixed before this test.",
+   "result": "50 reviews state a cost. 47 were read and proved by the sums in the text, and all 47 were correct. 3 were left for a person.",
+   "limit": "We checked the answers by hand. Newer reviews can have another layout."
+  },
+  {
+   "what": "PDF changed after saving",
+   "data": "75 invented invoices: 30 with one changed value, 30 with a stamp, note or highlight, 15 changed and rewritten completely. Also 171 real public PDFs.",
+   "result": "30 of 30 changes found. No false alarm on the 30 harmless files or the 171 real files. 0 of the 15 rewritten files found.",
+   "limit": "A file that was rewritten completely keeps no trace. None of the 171 real files had an older version inside."
+  },
+  {
+   "what": "The same photo sent again",
+   "data": "48 open photos of building sites, each changed in 4 ways: smaller size, stronger compression, other light, cropped to 70%.",
+   "result": "192 of 192 changed copies found. None of 700 pairs of different photos matched.",
+   "limit": "Two honest photos from the same spot can look alike."
+  }
+ ]
+}

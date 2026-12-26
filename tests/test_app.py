@@ -49,6 +49,11 @@ review("Full review: clean request")
 assert metric("Items to clarify") == "0"
 assert any("No inconsistency" in x.value for x in app.success)
 assert not any(x.label == "Draft letter" for x in app.text_area)
+assert any(b.label.startswith("Project file for the next request") for b in app.get("download_button"))
+review("Full review: prices, quantities and changed files")
+assert metric("Items to clarify") == "5", metric("Items to clarify")
+assert "260 000 000" in app.text_area[0].value.replace("\u00a0", " ") and "uzex.uz" in app.text_area[0].value
+assert any("Two versions inside this PDF" in str(x.value) for x in [*app.markdown, *app.subheader, *app.caption])
 review("Full review: contractor’s rating fell")
 assert metric("Items to clarify") == "1" and "DDD" in app.text_area[0].value
 app.button(key="full_contractor_lookup").click().run()  # An invented STIR is refused before anything is sent.

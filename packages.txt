@@ -2,3 +2,4 @@ tesseract-ocr
 tesseract-ocr-eng
 tesseract-ocr-rus
 tesseract-ocr-uzb
+tesseract-ocr-uzb-cyrl

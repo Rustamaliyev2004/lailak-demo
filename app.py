@@ -6,14 +6,14 @@ import copy,html,json,re,tempfile,hashlib,sys,zipfile
 import streamlit as st
 import pandas as pd
 import pymupdf as fitz
-from engine import extract,review,parse_text
-from project_checks import STATUSES,PASSED,QUESTION,NOT_CHECKED,BUDGET_FIELDS,EARLIER_FIELDS,RATING_FIELDS,as_date,clean_project,money
-import contractor,letter
+from engine import extract,review,parse_text,next_project
+from project_checks import STATUSES,PASSED,QUESTION,NOT_CHECKED,BUDGET_FIELDS,EARLIER_FIELDS,MATERIAL_FIELDS,RATING_FIELDS,as_date,clean_project,money
+import contractor,evidence,letter,materials
 from texts import LANGUAGES,T,translate
 ROOT=Path(__file__).parent
-PACKETS={'Full review: request with problems':'full_issues','Full review: clean request':'full_clean','Full review: contractor’s rating fell':'full_contractor','Clean request':'clean','Request with repeated support':'issues'}
-PACKET_NOTES={'full_issues':'Invented records. The same invoice appears in Latin and in Cyrillic, one invoice is numbered twice, the site is stopped and the budget has three problems.','full_clean':'Invented records. The project is active and every check should pass.','full_contractor':'Invented records. The documents are the same as in the clean request and every total matches. Only the contractor’s rating changed this month.'}
-TITLES={'possible_repeat':'Possible repeat','tax_id_conflict':'Two tax IDs for one invoice','tax_id_name_mismatch':'One tax ID, two company names','tax_id_invalid':'Tax ID looks wrong','buyer_mismatch':'Another company is the buyer','project_not_active':'Site is not active','contractor_mismatch':'Different contractor','deadline_passed':'Deadline has passed','line_overdrawn':'Budget line is over its limit','ahead_of_progress':'Payment is ahead of the work','rows_total_mismatch':'Budget lines do not match the request','earlier_total_changed':'Earlier payments do not match','funds_short':'Not enough money left to finish','behind_schedule':'Work is behind schedule','project_file_mismatch':'Project file is for another project','rating_below_minimum':'Rating is below the bank’s minimum','rating_fell':'Contractor’s rating fell','contractor_not_rated':'Contractor has no state rating','contractor_bad_faith':'Contractor is on the bad-faith register'}
+PACKETS={'Full review: request with problems':'full_issues','Full review: prices, quantities and changed files':'full_files','Full review: clean request':'full_clean','Full review: contractor’s rating fell':'full_contractor','Clean request':'clean','Request with repeated support':'issues'}
+PACKET_NOTES={'full_issues':'Invented records. The same invoice appears in Latin and in Cyrillic, one invoice is numbered twice, the site is stopped and the budget has three problems.','full_files':'Invented records. Every total matches. The problems are in the invoice lines, inside one PDF file, in the expert review and in the site photo.','full_clean':'Invented records. The project is active and every check should pass.','full_contractor':'Invented records. The documents are the same as in the clean request and every total matches. Only the contractor’s rating changed this month.'}
+TITLES={'possible_repeat':'Possible repeat','tax_id_conflict':'Two tax IDs for one invoice','tax_id_name_mismatch':'One tax ID, two company names','tax_id_invalid':'Tax ID looks wrong','buyer_mismatch':'Another company is the buyer','project_not_active':'Site is not active','contractor_mismatch':'Different contractor','deadline_passed':'Deadline has passed','line_overdrawn':'Budget line is over its limit','ahead_of_progress':'Payment is ahead of the work','rows_total_mismatch':'Budget lines do not match the request','earlier_total_changed':'Earlier payments do not match','funds_short':'Not enough money left to finish','behind_schedule':'Work is behind schedule','project_file_mismatch':'Project file is for another project','rating_below_minimum':'Rating is below the bank’s minimum','rating_fell':'Contractor’s rating fell','contractor_not_rated':'Contractor has no state rating','contractor_bad_faith':'Contractor is on the bad-faith register','line_arithmetic':'Invoice line does not add up','price_above_exchange':'Price is above the state exchange','price_above_estimate':'Price is above the estimate','quantity_above_estimate':'More material than the estimate','file_changed':'File was changed after saving','photo_repeated':'Photo was used before','photo_old':'Photo is old','photo_far':'Photo was taken elsewhere','review_negative':'Expert review is negative','review_expired':'Expert review has expired','review_other_client':'Expert review is for another client','budget_above_review':'Budget is above the approved cost'}
 LANG=st.session_state.get('lang') or ('en' if st.query_params.get('lang')=='en' else 'uz')
 def _(text,**params):return translate(T(text,**params) if params else text,LANG)
 def choice(widget,label,options,name,start,**more):
@@ -98,12 +98,20 @@ def project_form(saved,key):
   st.markdown('**'+_('Budget lines')+'**')
   budget=grid('budget',BUDGET_FIELDS,('budget','paid','request','inspected'),{'line':text('Budget line'),'budget':money_column('Budget'),'paid':money_column('Paid earlier'),'request':money_column('In this request'),'inspected':st.column_config.NumberColumn(_('Work inspected, %'),min_value=0,max_value=100)})
   a,b,c=st.columns(3)
+  st.markdown('**'+_('Materials in the approved estimate')+'**')
+  st.caption(_('Prices are per unit without VAT. The app compares them with the invoices, and compares the invoices with deals on the state exchange.'))
+  estimate=grid('materials',MATERIAL_FIELDS,('needed','used_before','price'),{'material':text('Material'),'unit':text('Unit'),'needed':money_column('Quantity in the estimate'),'used_before':money_column('Bought earlier'),'price':money_column('Price in the estimate')})
+  a,b,c=st.columns(3)
+  latitude=a.number_input(_('Site latitude'),value=float(saved['site_latitude']) if isinstance(saved.get('site_latitude'),(int,float)) else None,min_value=-90.0,max_value=90.0,format='%.5f',key=key+'latitude')
+  longitude=b.number_input(_('Site longitude'),value=float(saved['site_longitude']) if isinstance(saved.get('site_longitude'),(int,float)) else None,min_value=-180.0,max_value=180.0,format='%.5f',key=key+'longitude')
+  c.metric(_('Earlier site photos on file'),len(saved.get('earlier_photos') or []))
+  a,b,c=st.columns(3)
   loan=amount(a,'Loan left before this payment','loan_left');own=amount(b,'Developer’s own money left','own_funds_left');finish=amount(c,'Estimated cost to finish after this payment','cost_to_finish')
   st.markdown('**'+_('Invoices from earlier requests and other projects')+'**')
   earlier=grid('earlier_invoices',EARLIER_FIELDS,('amount',),{'where':text('Project and request'),'supplier':text('Supplier'),'tin':text('Supplier STIR'),'number':text('Invoice number'),'amount':money_column('Amount'),'currency':text('Currency'),'date':text('Date')})
   iso=lambda d:d.isoformat() if d else None
   whole=lambda v:int(v) if v is not None and float(v).is_integer() else v
-  current={'project_id':project_id.strip(),'currency':currency.strip(),'review_date':iso(reviewed),'start_date':iso(start),'record':{'status':status if status in STATUSES else None,'checked_on':iso(checked),'contractor':contractor_name.strip(),'contractor_tin':contractor_tin.strip(),'deadline':iso(deadline)},'loan_left':whole(loan),'own_funds_left':whole(own),'cost_to_finish':whole(finish),'min_rating':minimum if minimum in contractor.RATINGS else None,'registers':registers,'ratings':ratings,'budget':budget,'earlier_invoices':earlier}
+  current={'project_id':project_id.strip(),'currency':currency.strip(),'review_date':iso(reviewed),'start_date':iso(start),'record':{'status':status if status in STATUSES else None,'checked_on':iso(checked),'contractor':contractor_name.strip(),'contractor_tin':contractor_tin.strip(),'deadline':iso(deadline)},'loan_left':whole(loan),'own_funds_left':whole(own),'cost_to_finish':whole(finish),'min_rating':minimum if minimum in contractor.RATINGS else None,'registers':registers,'ratings':ratings,'budget':budget,'earlier_invoices':earlier,'materials':estimate,'site_latitude':latitude,'site_longitude':longitude,'earlier_photos':saved.get('earlier_photos') or []}
   st.download_button(_('Save this project file (JSON)'),json.dumps(current,ensure_ascii=False,indent=2),'lailak_project_file.json','application/json',key=key+'save')
  return current
 st.set_page_config(page_title=_('Lailak | Construction finance review'),page_icon='🕊',layout='wide')
@@ -133,7 +141,7 @@ if section=='Document review':
   packet=choice(st.selectbox,_('Example packet'),list(PACKETS),'packet',list(PACKETS)[0],format_func=_)
   folder=ROOT/'examples'/PACKETS[packet];form_key=folder.name+'_'
   if (folder/'project.json').exists():saved=clean_project(json.loads((folder/'project.json').read_text(encoding='utf-8')))
-  inputs=[{'name':p.name,'data':p.read_bytes()} for p in sorted(folder.iterdir()) if p.suffix in ('.pdf','.png')]
+  inputs=[{'name':p.name,'data':p.read_bytes()} for p in sorted(folder.iterdir()) if p.suffix in ('.pdf','.png','.jpg')]
   st.info(_(PACKET_NOTES.get(folder.name,'Invented demonstration records. The clean packet should have no consistency flags. The second packet repeats an invoice and lists more support than the requested amount.')))
   with st.expander(_('Download these documents and check them yourself')):
    buffer=BytesIO()
@@ -203,7 +211,7 @@ if section=='Document review':
    st.caption(_('Read and edit the draft before using it. Changing the language, the questions or the project file writes a new draft. The app does not send anything.'))
    st.download_button(_('Download letter (TXT)'),edited.encode('utf-8-sig'),f'lailak_questions_{letter.LANGUAGES[language]}.txt','text/plain',disabled=not chosen)
   st.subheader(_('Check the extracted fields against the page'))
-  selected=st.selectbox(_('Source document'),[d['file'] for d in docs],key='shown_'+signature[:12])
+  selected=st.selectbox(_('Source document'),[d['file'] for d in docs],index=next((i for i,d in enumerate(docs) if d.get('changes')),0),key='shown_'+signature[:12])
   doc=next(d for d in docs if d['file']==selected);f=next(f for f in inputs if f['name']==selected)
   left,right=st.columns([1.25,1])
   with left:
@@ -214,18 +222,32 @@ if section=='Document review':
   with right:
    table=[{_('Field'):field_label(k),_('Extracted value'):_('yes') if v is True else str(v),_('Source page'):doc['references'].get(k,{}).get('page')} for k,v in doc['fields'].items() if not k.endswith('_raw')]
    st.dataframe(pd.DataFrame(table),hide_index=True,width='stretch')
+   if doc.get('items'):
+    st.markdown('**'+_('Item lines')+'**')
+    st.dataframe(pd.DataFrame([{_('Item'):x['name'],_('Quantity'):x.get('quantity','?')+' '+x.get('unit',''),_('Price without VAT'):money(x['price'],'') if 'price' in x else '?',_('Value with VAT'):money(x['gross'],'') if 'gross' in x else '?'} for x in doc['items']]),hide_index=True,width='stretch')
    if any(k.endswith('_requires_review') and v for k,v in doc['fields'].items()):st.warning(_('Identifier contains Cyrillic characters. Compare it carefully with the source before matching records.'))
    st.caption(_('Extraction')+': '+', '.join(sorted({_(p['method']) for p in doc['pages']}))+(', '+_('official invoice form') if doc.get('form')=='official' else '')+f" · {doc['seconds']:.2f}s")
    with st.expander(_('Original extracted text and regions')):
     for page in doc['pages']:
      st.markdown('**'+_('page {n}',n=page['page']).capitalize()+'**');st.code(page['text'],language=None)
    st.download_button(_('Download original source'),f['data'],selected,key='source_dl')
+  if doc.get('changes'):
+   st.markdown('**'+_('Two versions inside this PDF')+'**')
+   with fitz.open(stream=evidence.earlier_versions(f['data'])[0],filetype='pdf') as old,fitz.open(stream=f['data'],filetype='pdf') as sent:
+    pictures=evidence.version_pictures(old,sent) or [p[0].get_pixmap(dpi=110).tobytes('png') for p in (old,sent)]
+   for picture,label in zip(pictures,('First saved version','Version that was sent')):st.image(picture,caption=_(label),width='stretch')
+  earlier=evidence.earlier_picture(doc['photo'],project,evidence.picture_size(f['data'])) if doc.get('photo') else None
+  if earlier:
+   st.markdown('**'+_('Compare the two photos')+'**');one,two=st.columns(2)
+   one.image(earlier[0],caption=_('Earlier photo in the bank’s file, a small grey copy: {where}',where=earlier[1]),width='stretch');two.image(f['data'],caption=selected,width='stretch')
   st.subheader(_('Record the reviewer’s next action'))
   action=choice(st.selectbox,_('Action'),['Request clarification','Order site inspection','Refer to credit team','Record review; await next update'],'action','Request clarification',format_func=_)
   note=st.text_area(_('Review notes'),placeholder=_('Which discrepancy needs an explanation? Which document or inspection would settle it?'),key='notes')
   confirmed=st.checkbox(_('I checked the extracted amounts and identifiers against the source pages.'),key='confirmed')
   exported=copy.deepcopy(result);exported['project_file']=project;exported['human_review']={'action':action,'notes':note,'fields_checked':confirmed}
   st.download_button(_('Download review record (JSON)'),json.dumps(exported,ensure_ascii=False,indent=2),'lailak_review.json','application/json')
+  st.download_button(_('Project file for the next request (JSON)'),json.dumps(next_project(docs,project,as_date(project['review_date'])),ensure_ascii=False,indent=2),'lailak_project_file_next.json','application/json',key='next_file')
+  st.caption(_('Use it if this request is paid in full. It remembers these invoices, photos, quantities and payments, so the next request is compared with them.'))
   safe=lambda text,**params:html.escape(_(text,**params))
   summary=f'<html lang="{LANG}"><meta charset="utf-8"><title>'+safe('Lailak / funding review')+'</title><body style="font:16px/1.5 sans-serif;max-width:900px;margin:40px auto"><h1>'+safe('Lailak / funding review')+'</h1><p>'+safe('Prototype consistency review. Human verification required.')+'</p>'
   for finding in result['findings']:
@@ -258,6 +280,17 @@ elif section=='Evidence & benchmark':
    for f in sorted((ROOT/'benchmark/test').iterdir()):z.writestr(f.name,f.read_bytes())
    z.writestr('manifest.json',(ROOT/'benchmark/manifest.json').read_bytes())
   st.download_button(_('Download test documents and answer key'),buffer.getvalue(),'lailak_test_documents.zip')
+ measured=ROOT/'benchmark/december_2026.json'
+ if measured.exists():
+  st.subheader(_('New tests, 26 December 2026'))
+  m=json.loads(measured.read_text(encoding='utf-8'))
+  for x in m['tests']:
+   with st.container(border=True):
+    st.markdown('**'+_(x['what'])+'**');st.markdown(_(x['result']))
+    st.caption('**'+_('Test documents')+':** '+_(x['data'])+'  \n**'+_('Limit of this test')+':** '+_(x['limit']))
+  st.caption(_('Real expert reviews are public ministry documents. We do not publish them or name the companies. Invoices in these tests are invented.'))
+  deals=materials.deals()
+  if deals:st.markdown(_('Exchange prices in the app: {n} deals, {first} to {last}. Source: {link}',n=sum(d[4] for d in deals),first=f'{min(d[5] for d in deals):%d.%m.%Y}',last=f'{max(d[5] for d in deals):%d.%m.%Y}',link='[www.uzex.uz](https://uzex.uz/Trade/List)'))
  st.subheader(_('Fresh layout challenge / parser frozen'))
  challenge=ROOT/'benchmark/frozen_holdout/results.json'
  if challenge.exists():
